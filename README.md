@@ -15,9 +15,20 @@ All code, names and assets are original.
 ## Gameplay
 
 - **Awakening:** survive a hit that leaves you at ≤ 6 HP → random power.
-- **Abilities:** 3 per power, unlocked at mastery **0 / 5 / 10**.
-  No cooldowns — abilities cost **stamina**, which regenerates over time.
-- **Mastery XP:** hit enemies with abilities, kill mobs, survive damage.
+- **Abilities:** 5 per power, unlocked at mastery
+  **0 / 15 / 35 / 60 / 85** (slot 4 = ult). No cooldowns — abilities
+  cost **stamina**, which regenerates over time.
+- **Mastery caps at 100** and it matters the whole way: damage
+  scales to **2.5x**, visuals get bigger/denser every 10 mastery
+  (visual tiers), and the **skill tree** (K screen → Skill Tree tab)
+  has passive nodes between abilities: M10 +10% damage, M25 -10%
+  stamina cost, M40 power passive (fire resist / speed / night
+  vision / knockback resist), M55 +15% damage, M70 +50% stamina
+  regen, M90 power aura, M100 **capstone** (+20% damage, blazing
+  aura, upgraded ult, title).
+- **Mastery XP:** hit enemies with abilities (+3), kill mobs (+8),
+  survive damage (+2). Early levels are fast; M100 is a long grind
+  (~43,000 XP total).
 - **Character XP:** from kills. Each level = **1 stat point**.
 - **Stats (K screen):** Health (+2 max HP), Stamina (+15 max),
   Regen (+0.6/s), Power (+6% ability damage).
@@ -27,12 +38,12 @@ All code, names and assets are original.
 
 ### Starter powers
 
-| Power | Slot 0 (mastery 0) | Slot 1 (mastery 5) | Slot 2 (mastery 10) |
-|---|---|---|---|
-| **Emberheart** (fire) | Flame Bolt — ray damage + ignite | Ember Dash | Inferno Nova — AoE + knockback |
-| **Stormborn** (lightning) | Lightning Strike at crosshair | Static Surge — speed/jump | Tempest — 7 strikes |
-| **Voidwalker** (shadow) | Blink forward | Shadow Veil — invisibility | Void Grasp — pull + damage |
-| **Stonefist** (earth) | Seismic Slam — AoE knockback | Stone Skin — resistance | Boulder Throw — heavy hit + slow |
+| Power | M0 | M15 | M35 | M60 | M85 ult |
+|---|---|---|---|---|---|
+| **Emberheart** (fire) | Flame Bolt | Ember Dash | Phoenix Wings — launch + glide | Magma Eruption — lava pillars | Inferno Nova |
+| **Stormborn** (lightning) | Lightning Strike | Static Surge | Chain Lightning | Thunder Dash | Tempest |
+| **Voidwalker** (shadow) | Blink | Shadow Veil | Phase Strike | Void Rift — pull zone | Void Grasp |
+| **Stonefist** (earth) | Seismic Slam | Stone Skin | Earth Wall — temp wall | Boulder Throw | Meteor Fist — leap slam |
 
 ### Controls
 
@@ -53,7 +64,8 @@ the slots, and R/V/K key hints.
 
 ```
 /omni set <powerId>    give yourself a power (tab-completes)
-/omni mastery <0-20>   set mastery of current power
+/omni mastery <0-100>  set mastery of current power
+/omni points <n>       set available stat points
 /omni reset            wipe all Omni data
 ```
 
@@ -65,7 +77,7 @@ Needs **JDK 17**.
 ./gradlew build
 ```
 
-Jar appears in `build/libs/omni-1.1.0.jar`. Drop it into your
+Jar appears in `build/libs/omni-1.5.0.jar`. Drop it into your
 Minecraft `mods/` folder with **Forge 1.20.1 (47.x)** installed.
 Works in singleplayer and on servers (players need the mod too).
 
@@ -101,7 +113,7 @@ public class FrostbitePower implements Power {
     public List<Ability> abilities() {
         return List.of(
             // name, stamina cost, mastery needed, what it does
-            new Ability("Ice Shard", 15f, 0, (player, scale) -> {
+            new Ability("Ice Shard", 15f, 0, (player, scale, mastery) -> {
                 LivingEntity target = AbilityUtil.targetEntity(player, 24);
                 if (target != null) {
                     AbilityUtil.hurt(player, target, 7f * scale);
@@ -110,13 +122,13 @@ public class FrostbitePower implements Power {
                 }
                 AbilityUtil.sound(player, SoundEvents.GLASS_BREAK, 0.8f, 1.4f);
             }),
-            new Ability("Frozen Armour", 25f, 5, (player, scale) -> {
+            new Ability("Frozen Armour", 25f, 15, (player, scale, mastery) -> {
                 player.addEffect(new MobEffectInstance(
                         MobEffects.DAMAGE_RESISTANCE, 300, 1));
                 AbilityUtil.particles(player, ParticleTypes.SNOWFLAKE,
                         player.getX(), player.getY() + 1, player.getZ(), 40, 0.5);
             }),
-            new Ability("Blizzard", 50f, 10, (player, scale) -> {
+            new Ability("Blizzard", 50f, 85, (player, scale, mastery) -> {
                 for (LivingEntity e : AbilityUtil.nearby(player, player.position(), 8)) {
                     AbilityUtil.hurt(player, e, 10f * scale);
                     e.addEffect(new MobEffectInstance(
@@ -149,8 +161,12 @@ the awakening pool, the Catalyst reroll pool, the HUD, the K screen and
 - `particles(...)`, `sound(...)` — effects
 
 `scale` in every ability already includes your Power stat and mastery
-bonus — just multiply your base damage by it. Everything runs
-server-side, so abilities work in multiplayer.
+bonus (1.0x at M0 → 2.5x at M100) — just multiply your base damage
+by it. `mastery` is your level in the power (0..100); scale particle
+counts with `Fx.n(base, Fx.tier(mastery))` so visuals grow with
+mastery. `Fx` also has charge-ups, vortexes, afterimages, lingering
+rings, screen shake (`Fx.shake`) and more — see `power/Fx.java`.
+Everything runs server-side, so abilities work in multiplayer.
 
 ## Project layout
 
@@ -161,7 +177,7 @@ src/main/java/com/omni/
   power/                    Power + Ability API, registry, helpers
   power/impl/               the 4 starter powers (templates!)
   event/                    awakening trigger, XP, stamina regen, logic
-  network/                  R/V/K packets + data sync
+  network/                  R/V/K packets + data sync + screen shake
   client/                   keybinds, bottom-right ability-bar HUD, K screen
   item/                     Catalyst
   command/                  /omni commands
@@ -171,7 +187,7 @@ src/main/java/com/omni/
 
 ![Omni ability-bar HUD](docs/images/omni-hud-v2.png)
 
-![Omni stats screen (K)](docs/images/omni-stats-v2.png)
+![Omni stats screen (K)](docs/images/omni-stats-v3.png)
 
 ## License
 

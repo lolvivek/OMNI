@@ -10,7 +10,7 @@ Run these after any change. Be honest about what you did/didn't test —
 ```
 
 Must end with `BUILD SUCCESSFUL` and produce
-`build/libs/omni-1.1.0.jar`. Fix errors; never ship a red build.
+`build/libs/omni-1.3.0.jar`. Fix errors; never ship a red build.
 Needs JDK 17 + internet on first run (downloads Minecraft/Forge).
 
 ## 2. Dedicated server smoke test (always for common/server changes)
@@ -53,7 +53,9 @@ Create a creative world with cheats, then check:
 - [ ] `/omni set emberheart` → awakening message, HUD bar appears
 - [ ] **R** uses Flame Bolt, stamina drains; **V** cycles abilities
       with lock message at mastery 0 for slots 1/2
-- [ ] `/omni mastery 10` → all abilities usable
+- [ ] `/omni mastery 100` → all abilities usable, biggest visual tier
+- [ ] `/omni mastery 0` → slots 1-4 locked (M15/35/60/85), lock message shows
+- [ ] K → Skill Tree tab: nodes bright/dim correctly at M0/M40/M100, hover tooltips
 - [ ] **K** screen shows power/mastery/stats; spend a point
       (give yourself one via `/omni reset` + kills, or test after
       levelling) and confirm values change
@@ -96,28 +98,18 @@ manual checks done, and what was **not** tested. Example:
 > Manual: tested Emberheart abilities + K screen in runClient.
 > Not tested: multiplayer, other powers.
 
-## Last verified run (2026-12-21, build machine)
+## Last verified run — 1.5.0 (2026-12-22)
 
-- Compile: PASS (javac against remapped Minecraft 1.20.1 + Forge
-  47.2.0; `./gradlew build` itself could not run in that sandbox
-  because Java networking was blocked there — run it on your PC).
-- Dedicated server smoke: PASS — Forge server reached
-  `Done (...)!` with omni-1.1.0.jar in mods/, no omni errors/crash.
-  (Two unrelated ERROR lines: missing server.properties on first
-  boot, Mojang key fetch blocked by sandbox network.)
-- Unit checks (`src/test/java/com/omni/TestOmni.java`): PASS —
-  registry (4 powers, unique ids, 3 abilities, unlocks 0/5/10),
-  NBT save/load round-trip, derived stats, levelling.
-- Not tested: client HUD/screen/keybinds visually, multiplayer,
-  actual in-game ability feel. Needs `runClient` on a real PC.
-
-## Last verified run (2026-12-21, v1.1.0 HUD update)
-
-- Compile: PASS (javac vs remapped official-mappings MC+Forge,
-  reobfuscated to SRG; Gradle still sandbox-blocked on build machine).
-- Unit checks: PASS (27 checks, ALL TESTS PASSED).
-- Dedicated server smoke: PASS — Done (79.7s), no omni errors
-  (only unrelated Mojang Yggdrasil key-fetch ERROR, sandbox network).
-- Headless client (Xvfb + Mesa software rendering): PASS —
-  bottom-right ability bar, locked-slot dimming (M5/M10), K stats
-  screen with no button overlap. Screenshots in docs/images/.
+- Compile: PASS (34 classes, official mappings; reobfuscated to SRG).
+- Unit tests: ALL TESTS PASSED (5 abilities/power, unlocks 0/15/35/60/85,
+  mastery cap 100, XP curve total 43,135, skill tree 12 nodes/power,
+  passive maths, NBT round-trip, old-mastery carry-over).
+- Dedicated server smoke: PASS (reached Done, omni 1.5.0 loaded).
+- Headless client: PASS — real screenshots of HUD ability icons, parchment
+  stats page (5 moves), skill tree at M40 and M100, node hover tooltip;
+  video of 11 abilities at mastery 100 at night (incl. all 8 new
+  abilities), custom particle engine glow visible; dedicated server
+  smoke confirms no client particle classes load server-side.
+- Not verified: Gradle build in the Muse VM (sandbox blocks Java
+  networking); manual compile pipeline used instead. On a normal PC with
+  JDK 17 + internet, `./gradlew build` is the route.

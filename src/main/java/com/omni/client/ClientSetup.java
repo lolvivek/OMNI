@@ -35,6 +35,21 @@ public class ClientSetup {
             GLFW.GLFW_KEY_K, "key.categories.omni");
 
     public static void init(IEventBus modBus) {
+        modBus.addListener((net.minecraftforge.client.event.RegisterParticleProvidersEvent e) -> {
+            var reg = com.omni.registry.ModParticles.class;
+            e.registerSpriteSet(com.omni.registry.ModParticles.GLOW.get(),
+                    com.omni.client.particle.OmniParticle.Provider::new);
+            e.registerSpriteSet(com.omni.registry.ModParticles.SPARK.get(),
+                    com.omni.client.particle.OmniParticle.Provider::new);
+            e.registerSpriteSet(com.omni.registry.ModParticles.SHARD.get(),
+                    com.omni.client.particle.OmniParticle.Provider::new);
+            e.registerSpriteSet(com.omni.registry.ModParticles.RING.get(),
+                    com.omni.client.particle.OmniParticle.Provider::new);
+            e.registerSpriteSet(com.omni.registry.ModParticles.SMOKE.get(),
+                    com.omni.client.particle.OmniParticle.Provider::new);
+            e.registerSpriteSet(com.omni.registry.ModParticles.STAR.get(),
+                    com.omni.client.particle.OmniParticle.Provider::new);
+        });
         modBus.addListener((RegisterKeyMappingsEvent e) -> {
             e.register(USE_ABILITY);
             e.register(CYCLE_SLOT);
@@ -44,6 +59,8 @@ public class ClientSetup {
                 e.registerAbove(VanillaGuiOverlay.EXPERIENCE_BAR.id(),
                         "omni_ability_bar", ABILITY_HUD));
         MinecraftForge.EVENT_BUS.addListener(ClientSetup::clientTick);
+        MinecraftForge.EVENT_BUS.addListener(ClientFx::onCameraAngles);
+        MinecraftForge.EVENT_BUS.addListener(ClientFx::onFov);
     }
 
     private static void clientTick(TickEvent.ClientTickEvent event) {
@@ -91,10 +108,13 @@ public class ClientSetup {
         // --- power name plate above the slots ---
         String title = power.displayName() + "  M" + mastery + "  " + (int) data.stamina + "/" + (int) data.maxStamina();
         int titleW = mc.font.width(title);
-        int plateX = right - titleW - 10;
-        graphics.fill(plateX, top - 16, right, top - 3, 0xB0101016);
-        graphics.fill(plateX, top - 16, plateX + 3, top - 3, accent);
-        graphics.drawString(mc.font, title, plateX + 6, top - 13, 0xFFFFFFFF, true);
+        int plateX = right - titleW - 26; // room for the 16px power logo
+        graphics.fill(plateX, top - 20, right, top - 3, 0xB0101016);
+        graphics.fill(plateX, top - 20, plateX + 3, top - 3, accent);
+        graphics.blit(new net.minecraft.resources.ResourceLocation("omni",
+                        "textures/gui/power/" + power.id() + ".png"),
+                plateX + 5, top - 19, 16, 16, 0f, 0f, 32, 32, 32, 32);
+        graphics.drawString(mc.font, title, plateX + 23, top - 15, 0xFFFFFFFF, true);
 
         // --- vertical stamina bar, left of the slots ---
         int stamW = 7;
@@ -126,13 +146,16 @@ public class ClientSetup {
                 graphics.fill(slotX, y, slotX + slot, y + 1, 0xFFFFFFFF);
             }
 
-            // original geometric icon, shape varies by slot index
-            int cx = slotX + slot / 2, cy = y + 9;
-            int icon = unlocked ? accent : 0xFF555560;
-            drawIcon(graphics, cx, cy, 5, i, icon);
+            // glowing ability icon (dark bg + framed silhouette)
+            int cx = slotX + slot / 2;
+            graphics.blit(new net.minecraft.resources.ResourceLocation("omni",
+                            "textures/gui/ability/" + power.id() + "_" + i + ".png"),
+                    slotX + 4, y + 1, 18, 18, 0f, 0f, 32, 32, 32, 32);
 
             // stamina cost (or lock requirement) at slot bottom
-            String label = unlocked ? String.valueOf((int) ability.staminaCost())
+            String label = unlocked
+                    ? String.valueOf((int) OmniData.effectiveCost(
+                            ability.staminaCost(), mastery))
                     : "M" + ability.unlockMastery();
             graphics.drawString(mc.font, label,
                     cx - mc.font.width(label) / 2, y + slot - 9,
@@ -159,34 +182,4 @@ public class ClientSetup {
         RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
     };
 
-    /** Tiny original icons drawn with rectangles: diamond, bolt-ish
-     *  zigzag, ring, triangle... chosen by slot index. */
-    private static void drawIcon(GuiGraphics g, int cx, int cy, int r, int index, int color) {
-        switch (Math.floorMod(index, 4)) {
-            case 0 -> { // diamond
-                for (int dy = -r; dy <= r; dy++) {
-                    int w = r - Math.abs(dy);
-                    g.fill(cx - w, cy + dy, cx + w + 1, cy + dy + 1, color);
-                }
-            }
-            case 1 -> { // zigzag bolt
-                g.fill(cx + 1, cy - r, cx + 5, cy - 1, color);
-                g.fill(cx - 3, cy - 2, cx + 4, cy + 1, color);
-                g.fill(cx - 5, cy, cx - 1, cy + r, color);
-            }
-            case 2 -> { // ring
-                for (int dy = -r; dy <= r; dy++) {
-                    int w = (int) Math.sqrt(Math.max(0, r * r - dy * dy));
-                    g.fill(cx - w, cy + dy, cx - w + 2, cy + dy + 1, color);
-                    g.fill(cx + w - 1, cy + dy, cx + w + 1, cy + dy + 1, color);
-                }
-            }
-            default -> { // triangle
-                for (int dy = 0; dy <= 2 * r; dy++) {
-                    int w = dy * r / (2 * r);
-                    g.fill(cx - w, cy - r + dy, cx + w + 1, cy - r + dy + 1, color);
-                }
-            }
-        }
-    }
 }

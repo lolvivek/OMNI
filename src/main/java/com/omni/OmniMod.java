@@ -36,6 +36,7 @@ public class OmniMod {
     public OmniMod() {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         ITEMS.register(modBus);
+        com.omni.registry.ModParticles.TYPES.register(modBus);
         modBus.addListener(this::addCreativeTabItems);
         modBus.addListener(OmniCapability::register);
         ModNetwork.register();

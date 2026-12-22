@@ -14,6 +14,7 @@ package com.omni.power.impl;
 
 import com.omni.power.Ability;
 import com.omni.power.AbilityUtil;
+import com.omni.power.Fx;
 import com.omni.power.Power;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvents;
@@ -45,30 +46,52 @@ public class FrostbitePower implements Power {
     public List<Ability> abilities() {
         return List.of(
             // ---- Slot 0: unlocked at mastery 0 ----
-            // new Ability(name, staminaCost, unlockMastery, action)
+            // new Ability(name, staminaCost, unlockMastery, "description", action)
+            // Description is optional (shown when hovering the move
+            // on the K screen); omit it and the old form still works.
             // The action runs on the SERVER. `scale` already includes
-            // the player's Power stat + mastery bonus: multiply your
-            // base damage by it.
-            new Ability("Ice Shard", 15f, 0, (player, scale) -> {
-                LivingEntity target = AbilityUtil.targetEntity(player, 24);
-                if (target != null) {
-                    AbilityUtil.hurt(player, target, 7f * scale);
-                    target.addEffect(new MobEffectInstance(
-                            MobEffects.MOVEMENT_SLOWDOWN, 80, 2)); // 4s, level III
-                }
+            // the player's Power stat + mastery bonus (1.0x at M0,
+            // 2.5x at M100): multiply your base damage by it.
+            // `mastery` is 0..100. Scale particle counts with
+            // Fx.n(base, Fx.tier(mastery)) so visuals tier up every
+            // 10 mastery like the starter powers.
+            // Visual effects: use the Fx helpers (server-spawned
+            // particles, everyone sees them). Fx.projectile = travelling
+            // bolt (optional spiral dust trail); damage in the impact
+            // callback. Others: Fx.burst, Fx.flash, Fx.ring,
+            // Fx.expandingRing, Fx.vortex, Fx.charge (ult wind-up),
+            // Fx.afterimage, Fx.lingerRing, Fx.afterglow, Fx.branches,
+            // Fx.thickLine, Fx.spokes, Fx.aura, Fx.shake (screen shake),
+            // Fx.schedule / Fx.repeat for timed effects.
+            new Ability("Ice Shard", 15f, 0, "Hurl a shard of ice at your target.", (player, scale, mastery) -> {
+                int tier = Fx.tier(mastery);
                 AbilityUtil.sound(player, SoundEvents.GLASS_BREAK, 0.8f, 1.4f);
+                Fx.projectile(player, ParticleTypes.SNOWFLAKE, ParticleTypes.CLOUD,
+                        2.0, 24, 8, (pos, hit) -> {
+                    if (player.level() instanceof net.minecraft.server.level.ServerLevel level) {
+                        Fx.burst(level, ParticleTypes.SNOWFLAKE, pos, Fx.n(45, tier), 0.6, 0.1);
+                        Fx.expandingRing(level, ParticleTypes.SNOWFLAKE,
+                                pos.add(0, -0.4, 0), 0.4, 2.0, 5, 1);
+                    }
+                    if (hit instanceof LivingEntity target) {
+                        AbilityUtil.hurt(player, target, 7f * scale);
+                        target.addEffect(new MobEffectInstance(
+                                MobEffects.MOVEMENT_SLOWDOWN, 80, 2)); // 4s, level III
+                    }
+                });
             }),
 
-            // ---- Slot 1: unlocked at mastery 5 ----
-            new Ability("Frozen Armour", 25f, 5, (player, scale) -> {
+            // ---- Slot 1: unlocked at mastery 15 ----
+            new Ability("Frozen Armour", 25f, 15, (player, scale, mastery) -> {
                 player.addEffect(new MobEffectInstance(
                         MobEffects.DAMAGE_RESISTANCE, 300, 1)); // 15s
                 AbilityUtil.particles(player, ParticleTypes.SNOWFLAKE,
                         player.getX(), player.getY() + 1, player.getZ(), 40, 0.5);
             }),
 
-            // ---- Slot 2: unlocked at mastery 10 ----
-            new Ability("Blizzard", 50f, 10, (player, scale) -> {
+            // ---- Slots 2/3: mastery 35 / 60 (add two more abilities) ----
+            // ---- Slot 4 (ult): unlocked at mastery 85 ----
+            new Ability("Blizzard", 50f, 85, (player, scale, mastery) -> {
                 for (LivingEntity e : AbilityUtil.nearby(player, player.position(), 8)) {
                     AbilityUtil.hurt(player, e, 10f * scale);
                     e.addEffect(new MobEffectInstance(
@@ -99,8 +122,8 @@ public class FrostbitePower implements Power {
 |---|---|
 | `name` | Shown on HUD, K screen, lock messages. |
 | `staminaCost` | Drained on use. Base max stamina is 100. No cooldowns by design. |
-| `unlockMastery` | Mastery level needed. Convention: 0 / 5 / 10. |
-| `action` | `(player, scale) -> { ... }`, server-side only. |
+| `unlockMastery` | Mastery level needed (cap 100). Convention: 0/15/35/60/85. |
+| `action` | `(player, scale, mastery) -> { ... }`, server-side only. |
 
 ### Helpers you get (`AbilityUtil`)
 
@@ -146,7 +169,18 @@ item checklist).
 ./gradlew runClient
 ```
 
-In game (cheats on): `/omni set frostbite`, then `/omni mastery 10`,
+In game (cheats on): `/omni set frostbite`, then `/omni mastery 100`,
 press **V** to cycle abilities, **R** to use each one. Check stamina
-drains, HUD updates, and locked abilities unlock at mastery 5/10
+drains, HUD updates, and locked abilities unlock at mastery 15/35/60/85
 (`/omni mastery 0` to re-lock). Full routine: `docs/TESTING.md`.
+
+
+## Particle effects for your power
+
+Read `docs/PARTICLES.md`. Short version: pass `Fx.dust(yourColour, 1f)`
+to Fx helpers and they become additive glow emitters automatically
+(white-hot -> your colour -> dark smoke). Mix vanilla particles for
+debris. Design one silhouette per ability (ring/vortex/cone/spokes),
+ults get `Fx.charge(...)` anticipation + `Fx.flash` + linger, counts
+scaled with `Fx.n(base, Fx.tier(mastery))`. For full control use
+`Fx.emit(...)` with an `EmitterPacket` shape.

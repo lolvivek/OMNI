@@ -7,8 +7,9 @@ sessions, L = a project).
 
 ## Phase 0 — MVP (done)
 
-- Awakening at ≤3 hearts, random power, 4 powers × 3 abilities
-- Stamina, mastery (unlock 0/5/10), character levels, stat points
+- Awakening at ≤3 hearts, random power, 4 powers × 5 abilities
+- Stamina, mastery to 100 (unlock 0/15/35/60/85, passive skill tree,
+  capstone, visual tiers), character levels, stat points
 - Catalyst reroll, HUD, K screen, `/omni` commands
 - AI-handoff docs: AGENTS.md, POWER_TEMPLATE.md, TESTING.md
 
@@ -16,12 +17,8 @@ sessions, L = a project).
 
 - Add powers until the pool feels varied (ice, nature, gravity,
   sound, blood, light...). Each is one class — see POWER_TEMPLATE.
-- Extend every power to **5 abilities** (unlock mastery 0/3/6/10/15).
-  `Ability` list already supports any count; HUD/screen cycle
-  automatically. Rebalance stamina costs.
-- Passive ability slot per power (e.g. Emberheart: fire resistance).
-  Implementation: `Power.passive()` hook called from player tick /
-  login / grant; store nothing extra, derive from current power.
+- DONE in 1.5.0: 5 abilities per power + passive skill-tree nodes
+  (M10/25/40/55/70/90) + M100 capstone + skill-tree screen.
 - Rarity tiers for awakening (common/rare/legendary weights in
   `Powers.random()`), shown in awakening message colour.
 
@@ -38,7 +35,7 @@ sessions, L = a project).
 
 ## Phase 3 — Trials (M)
 
-- Mastery gates: at mastery 10/15, require a **trial** to unlock the
+- Mastery gates: at mastery 50/75, require a **trial** to unlock the
   next ability tier (kill X mobs with abilities, survive Y seconds
   below 3 hearts, defeat a trial guardian...).
 - Implementation: trial state in `OmniData` (active trial id +
@@ -68,7 +65,7 @@ sessions, L = a project).
 
 ## Phase 6 — Prestige (M)
 
-- At mastery 20 + character level cap: **prestige** — reset mastery
+- At mastery 100 + character level cap: **prestige** — reset mastery
   and character level, gain a permanent prestige rank + small
   permanent bonus (e.g. +2% damage per prestige, cosmetic title/
   particle aura).

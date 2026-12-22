@@ -12,7 +12,9 @@ You got 2 files:
 4. Type: `/omni set emberheart`
 5. Press **R** = use power. **V** = change ability. **K** = stats screen.
 
-Want all abilities unlocked for testing? Type: `/omni mastery 10`
+Want all abilities unlocked for testing? Type: `/omni mastery 100`
+(mastery caps at 100; abilities unlock at 0/15/35/60/85;
+press K then the Skill Tree tab to see your tree)
 Then press V to switch abilities and spam R at zombies. 🔥
 
 Normal gameplay (no cheats): survive a hit that drops you to **3 hearts or less** → a random power awakens.

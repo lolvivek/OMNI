@@ -52,7 +52,44 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         int[] m = mastery.get(id);
         return m == null ? 0 : m[1];
     }
-    public static int xpForMasteryLevel(int level) { return 50 + level * 40; }
+    /** Mastery cap per power. Abilities unlock at 0 / 25 / 50. */
+    public static final int MAX_MASTERY = 100;
+
+    /**
+     * XP to go from {@code level} to level+1. Early levels are fast
+     * (25 XP to M1), M100 is a long grind: ~43,000 XP total
+     * (ability hit +3, kill +8, surviving a hit +2).
+     */
+    public static int xpForMasteryLevel(int level) {
+        return 20 + level * 5 + level * level / 20;
+    }
+
+    /** Damage/effect multiplier from mastery alone: 1.0x at M0, 2.5x at M100. */
+    public static float masteryScale(int mastery) {
+        return 1f + Math.min(MAX_MASTERY, Math.max(0, mastery)) * 0.015f;
+    }
+
+    // ---------- skill-tree passives (unlock by mastery) ----------
+    // M10 +10% damage, M25 -10% stamina cost, M40 power passive,
+    // M55 +15% damage, M70 +50% stamina regen, M90 aura, M100 capstone.
+    public static float passiveDamageMul(int mastery) {
+        float mul = 1f;
+        if (mastery >= 10) mul *= 1.10f;
+        if (mastery >= 55) mul *= 1.15f;
+        if (mastery >= 100) mul *= 1.20f; // capstone
+        return mul;
+    }
+    public static float effectiveCost(float baseCost, int mastery) {
+        return mastery >= 25 ? baseCost * 0.9f : baseCost;
+    }
+    public float effectiveRegenPerSecond(int mastery) {
+        return staminaRegenPerSecond() * (mastery >= 70 ? 1.5f : 1f);
+    }
+
+    /** Visual tier 0..10: effects get denser/bigger every 10 mastery. */
+    public static int fxTier(int mastery) {
+        return Math.min(10, Math.max(0, mastery) / 10);
+    }
     public static int xpForCharLevel(int level) { return 80 + level * 60; }
 
     /** @return true if a mastery level-up happened. */
@@ -60,11 +97,12 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         int[] m = mastery.computeIfAbsent(id, k -> new int[]{0, 0});
         m[1] += amount;
         boolean leveled = false;
-        while (m[0] < 20 && m[1] >= xpForMasteryLevel(m[0])) {
+        while (m[0] < MAX_MASTERY && m[1] >= xpForMasteryLevel(m[0])) {
             m[1] -= xpForMasteryLevel(m[0]);
             m[0]++;
             leveled = true;
         }
+        if (m[0] >= MAX_MASTERY) m[1] = 0; // capped: no banked XP
         return leveled;
     }
 
@@ -127,7 +165,8 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         CompoundTag m = tag.getCompound("mastery");
         for (String id : m.getAllKeys()) {
             CompoundTag e = m.getCompound(id);
-            mastery.put(id, new int[]{e.getInt("level"), e.getInt("xp")});
+            mastery.put(id, new int[]{Math.min(MAX_MASTERY, Math.max(0, e.getInt("level"))),
+                    Math.max(0, e.getInt("xp"))});
         }
     }
 }

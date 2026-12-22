@@ -8,7 +8,10 @@ so keep code simple, commented, and consistent with what's here.
 
 A Minecraft Forge mod: a random superpower **awakens** when a hit drops
 the player to ≤ 3 hearts (6 HP) and they survive. Powers have 3
-abilities (unlocked at mastery 0/5/10) that cost stamina (no cooldowns).
+abilities (5 per power, unlocked at mastery 0/15/35/60/85; mastery
+caps at 100 with passive skill-tree nodes at M10/25/40/55/70/90 and
+a capstone at M100; damage scales to 2.5x, visuals tier up every 10
+mastery) that cost stamina (no cooldowns).
 Mastery XP from using abilities/kills/surviving; character XP from kills;
 level-ups grant stat points (Health/Stamina/Regen/Power). A craftable
 Catalyst item rerolls the power; mastery is stored per power.
@@ -29,7 +32,7 @@ text from other mods.
 ## Build / run
 
 ```bash
-./gradlew build        # jar -> build/libs/omni-1.1.0.jar
+./gradlew build        # jar -> build/libs/omni-1.5.0.jar
 ./gradlew runClient    # dev client (singleplayer test)
 ./gradlew runServer    # dev dedicated server (accept eula in run/)
 ```
@@ -50,12 +53,30 @@ src/main/java/com/omni/
                                Add new persistent fields HERE + in NBT.
     OmniCapability.java        Capability token/provider/attach helper.
   power/
-    Power.java                 Interface every power implements.
+    Power.java                 Interface every power implements (+ default
+                               auraParticle/passive/capstone flavour).
+    SkillTree.java             Skill-tree nodes generated from a power's
+                               abilities + passive spine (M10..M100).
     Ability.java               Record: name, stamina cost, unlock mastery,
-                               action (ServerPlayer, scale) -> void.
+                               optional description (K-screen hover
+                               tooltip), action (ServerPlayer, scale,
+                               mastery 0..100).
     Powers.java                Registry list. register(new XPower()) here.
     AbilityUtil.java           Helpers: targetEntity/targetBlock/nearby/
                                hurt/particles/sound. Extend this, reuse it.
+    Fx.java                    Visual effects + custom particle engine
+                               front-end: dust-coloured calls become
+                               client-simulated glow emitters (one
+                               EmitterPacket per effect; docs/PARTICLES.md).
+                               burst/ring/expandingRing/
+                               spiral/vortex/line/thickLine/spokes/
+                               branches/aura/afterimage/charge/
+                               lingerRing/afterglow/flash/projectile
+                               (spiral trail) + screen shake packets +
+                               server-tick scheduling (Fx.tick() runs
+                               from ModEvents). Server-spawned particles,
+                               visible to all. Scale counts with
+                               Fx.n(base, Fx.tier(mastery)).
     impl/                      One class per power. Self-contained.
       EmberheartPower.java     Fire.  THE TEMPLATE for new powers.
       StormbornPower.java      Lightning.
@@ -74,22 +95,46 @@ src/main/java/com/omni/
     CycleSlotPacket.java       C->S "pressed V"
     SpendStatPacket.java       C->S spend stat point (int stat id)
     SyncDataPacket.java        S->C full OmniData NBT for HUD/screen
+    ShakePacket.java           S->C screen shake + FOV kick (big abilities)
+    EmitterPacket.java         S->C particle emitter (shape+params;
+                               client simulates, zero server cost)
+  registry/ModParticles.java   Custom particle types: glow/spark/shard/
+                               ring/smoke/star (hand-made sprites).
+  particle/OmniParticleOptions.java  Per-particle params (common code):
+                               colour gradient, size, lifetime, gravity
+                               mode (none/down/rise/attract/swirl), drag.
   client/                      CLIENT ONLY. Never import from common code
     ClientData.java            (except: no client imports in this file,
                                SyncDataPacket may reference it).
     ClientSetup.java           Keybinds R/V/K, bottom-right vertical
                                ability-bar HUD overlay (code-drawn frames).
-    OmniScreen.java            K screen: stats + spend buttons.
+    ClientFx.java              Camera shake/FOV kick rendering (client
+                               only; triggered by ShakePacket).
+    particle/OmniParticle.java Custom particle: additive glow, colour/
+                               size/alpha over life, gravity modes, budget.
+    particle/Emitters.java     Emitter shapes (burst/ring/spiral/vortex/
+                               line/spokes/column/gather/cone/sphere),
+                               distance culling.
+    OmniScreen.java            K screen, 2 tabs: Stats (parchment, stats
+                               + [+] left, logo/EXP/moves+icons right)
+                               and Skill Tree (dark panel, glowing nodes
+                               + lines, hover tooltips).
   item/CatalystItem.java       Reroll item.
-  command/OmniCommands.java    /omni set|mastery|reset (permission 2).
+  command/OmniCommands.java    /omni set|mastery|points|reset (permission 2).
 src/main/resources/
   assets/omni/lang/en_us.json  Item/key names.
   assets/omni/models/item/     Item models.
   assets/omni/textures/item/   Item textures (16x16 PNG).
+  assets/omni/textures/gui/    Parchment panel + power/<id>.png logos,
+                               ability/<id>_<slot>.png icons, node/*.png
+                               passive icons (32x32: dark purple bg,
+                               glowing silhouette, light frame).
   data/omni/recipes/           Crafting recipes (JSON).
   META-INF/mods.toml           Mod metadata (values from gradle.properties).
 docs/
   POWER_TEMPLATE.md            Copy-paste new-power template.
+  PARTICLES.md                 Particle engine: sprites, emitter API,
+                               design rules, optimization, provenance.
   ROADMAP.md                   Planned phases + implementation notes.
   TESTING.md                   How to test build/server/gameplay.
 ```
@@ -142,11 +187,17 @@ docs/
 
 - [ ] New class in `power/impl/` (copy `docs/POWER_TEMPLATE.md`)
 - [ ] Unique `id()`, display name, description, colour
-- [ ] 3 abilities (or as many as the design says), stamina costs set,
-      unlock mastery 0/5/10 unless designed otherwise
+- [ ] Logo: `assets/omni/textures/gui/power/<id>.png` + one icon per
+      ability `assets/omni/textures/gui/ability/<id>_<slot>.png`
+      (32x32: dark purple bg, glowing silhouette, light frame)
+- [ ] Each ability has a one-line description (K-screen hover tooltip)
+- [ ] Each ability has visual effects via `Fx` helpers, counts scaled
+      by `Fx.n(base, Fx.tier(mastery))`; ults get a charge-up + shake
+- [ ] 5 abilities (or as many as the design says), stamina costs set,
+      unlock mastery 0/15/35/60/85 unless designed otherwise
 - [ ] `register(new MyPower());` + import in `Powers.java`
 - [ ] Build passes; test with `/omni set <id>` and
-      `/omni mastery 10`, use all abilities, check stamina drain/HUD
+      `/omni mastery 100`, use all abilities, check stamina drain/HUD
 
 ## Checklist: add an item
 

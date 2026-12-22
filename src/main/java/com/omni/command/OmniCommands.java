@@ -15,7 +15,8 @@ import net.minecraft.server.level.ServerPlayer;
 
 /**
  * /omni set <powerId>   - give yourself a power (testing / custom powers)
- * /omni mastery <n>     - set current power mastery level
+ * /omni mastery <n>     - set current power mastery level (0..100)
+ * /omni points <n>      - set available stat points (testing)
  * /omni reset           - wipe all Awakened data
  * All need permission level 2 (op / cheats on).
  */
@@ -42,7 +43,7 @@ public class OmniCommands {
                                     return 1;
                                 })))
                 .then(Commands.literal("mastery")
-                        .then(Commands.argument("level", IntegerArgumentType.integer(0, 20))
+                        .then(Commands.argument("level", IntegerArgumentType.integer(0, OmniData.MAX_MASTERY))
                                 .executes(ctx -> {
                                     ServerPlayer player = ctx.getSource().getPlayerOrException();
                                     int level = IntegerArgumentType.getInteger(ctx, "level");
@@ -56,11 +57,25 @@ public class OmniCommands {
                                             "Mastery set to " + level), true);
                                     return 1;
                                 })))
+                .then(Commands.literal("points")
+                        .then(Commands.argument("amount", IntegerArgumentType.integer(0, 999))
+                                .executes(ctx -> {
+                                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                                    int amount = IntegerArgumentType.getInteger(ctx, "amount");
+                                    OmniCapability.get(player).ifPresent(data -> {
+                                        data.statPoints = amount;
+                                        OmniLogic.sync(player);
+                                    });
+                                    ctx.getSource().sendSuccess(() -> Component.literal(
+                                            "Stat points set to " + amount), true);
+                                    return 1;
+                                })))
                 .then(Commands.literal("reset")
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             OmniCapability.get(player).ifPresent(data -> {
                                 data.copyFrom(new OmniData());
+                                OmniLogic.clearPassives(player);
                                 OmniLogic.applyHealthBonus(player, data);
                                 OmniLogic.sync(player);
                             });

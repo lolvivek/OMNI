@@ -5,7 +5,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
-/** One channel, four packets. Protocol version must match client/server. */
+/** One channel, six packets. Protocol version must match client/server. */
 public final class ModNetwork {
     private static final String PROTOCOL = "1";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
@@ -25,5 +25,9 @@ public final class ModNetwork {
                 SpendStatPacket::encode, SpendStatPacket::decode, SpendStatPacket::handle);
         CHANNEL.registerMessage(id++, SyncDataPacket.class,
                 SyncDataPacket::encode, SyncDataPacket::decode, SyncDataPacket::handle);
+        CHANNEL.registerMessage(id++, ShakePacket.class,
+                ShakePacket::encode, ShakePacket::decode, ShakePacket::handle);
+        CHANNEL.registerMessage(id++, EmitterPacket.class,
+                EmitterPacket::encode, EmitterPacket::decode, EmitterPacket::handle);
     }
 }
