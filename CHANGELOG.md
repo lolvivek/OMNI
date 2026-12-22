@@ -1,5 +1,87 @@
 # Changelog
 
+## 2.0.0
+
+- **Branching skill tree (real tree, not a line).** Basics first
+  (M0/M15 abilities + passives), at **Mastery 35 the tree forks**:
+  click **Branch A or Branch B** in the K skill tree to choose
+  FOREVER - that branch continues (M35/M60/M85 ult), the other is
+  locked permanently (red X). Per power, saved, survives death.
+  Only /omni reset (full wipe) undoes it. 12 new branch-B
+  abilities with hand-made icons, sounds, particles, cast poses:
+  Emberheart Dragon Path (Dragon Breath, Flame Cyclone, Solar
+  Flare) vs Phoenix Path; Stormborn Thunder God (Hammer Slam,
+  Skyfall Hammer, God of Thunder - Thor-inspired) vs Stormcaller;
+  Voidwalker Shadow Assassin (Umbral Shuriken, Death Mark, Void
+  Execution) vs Riftwalker; Stonefist Titan (Titan Grip, Ground
+  Shatter, World Breaker Slam) vs Earthbender.
+- **Constant M100/M90 aura REMOVED** (it was laggy). Capstone =
+  +20% damage + title + upgraded ult, zero constant particles.
+  M90 is now Master's Focus (+10% damage). Low white particles
+  appear only while healing.
+- **Healing mechanic.** Kill **3 Witches + 2 Iron Golems** to
+  unlock forever (progress in chat + K screen + HUD). Press **H**:
+  costs 30 stamina, 8s cooldown, heals 4 HP at level 0 scaling to
+  24 HP at level 50. Both-hands cast pose + soft white motes.
+- **Level = Minecraft XP level, but never drops.** Omni level
+  mirrors your highest XP level ever; death losing XP does not
+  lower it. **Max HP grows**: +1 heart per 5 levels, cap +10
+  hearts at level 50 (still killable). Ability strength +0.5%/level
+  cap +25%. Healing scales with level too.
+- **Power hotbar/HUD much smaller** (~65% size): 18px slots, thin
+  stamina bar, tiny plate, heal/branch indicator line.
+- **Casting animations** (from 1.6.0 work, first shipped here):
+  small attacks raise one hand; buffs/heal raise both hands; big
+  attacks hold both arms up while power gathers (shake ramp) then
+  thrust release. Third person, other players, first-person lift.
+- **Battle Mode / Normal Mode (press B).** Normal Mode (default):
+  basic HP = half your Battle max HP, attacking powers locked,
+  but healing + non-violent moves (dash/blink/veil/stone skin/
+  earth wall/phoenix wings/static surge) work. Battle Mode: full
+  level-scaled HP, all powers ready. Transformation burst + pose
+  on switch (no constant aura), 3s toggle cooldown, HP rescales
+  proportionally (no free heal), respawn in Normal Mode. HUD shows
+  ⚔BATTLE / 🕊NORMAL and dims locked attacks.
+- **Low-end performance pass:** particle counts cut ~45-60%
+  (tier multiplier 1.0-4.5x -> 0.55-1.75x), global budget
+  6000 -> 1800, per-packet clamp 700 -> 260, culling 72 -> 48
+  blocks, behind-camera skip, lighter screen shake, capped AoE
+  scans. Baked into the mod itself - no settings needed;
+  vanilla particle option still scales as a bonus.
+  See docs/PARTICLES.md for before/after counts.
+- **Elemental immunity:** your own element does nothing to you.
+  Stormborn takes no lightning damage (incl. vanilla bolts + own
+  Tempest), Emberheart no fire/lava/burn damage, Voidwalker no
+  wither, Stonefist no fall damage, and own ability AoE never
+  damages the caster. Others still take full damage.
+- **/omni command fix:** commands needed op/cheats before, so
+  `/omni set` did not exist in cheats-off singleplayer. Now usable
+  in singleplayer, creative, or as op (survival multiplayer still
+  protected). Tab-completion, clear feedback, HUD updates
+  instantly. New testing commands: /omni level <n>, /omni healunlock.
+  Usage: `/omni set emberheart|stormborn|voidwalker|stonefist`,
+  `/omni mastery <0-100>`, `/omni points <n>`, `/omni reset`.
+- Migration: old saves load; mastery carries; branch unchosen
+  until you pick at M35+; heal quest starts fresh. Network
+  protocol 3 - client and server must both update. — 2026-12-22
+
+## 1.6.0 (never released - folded into 2.0.0)
+
+- **Casting animations.** Small attacks: the character just raises
+  one hand, casts, and lowers it (~0.5s). Self-buffs raise both
+  hands briefly. Big attacks/ults: both arms raised and held while
+  the charge-up particles gather (shaking harder as power builds),
+  then a forward thrust on release (~1s total, release lined up
+  with the gather FX). Smooth eased motion blended over the vanilla
+  walk/idle animation; visible in third person, to other players,
+  and as a hand lift in first person. Skipped while swimming,
+  flying, sleeping, riding or using an item. Server tells clients
+  only after stamina is paid and the ability fires, so failed casts
+  never animate. New abilities pick a cast type in the Ability
+  constructor (RAISE / BUFF / CHARGE); if omitted it is guessed
+  from unlock mastery (<=15 RAISE, above CHARGE). Network protocol
+  bumped to 2 - client and server must both update. — 2026-12-22
+
 ## 1.5.0
 
 - **Custom particle engine**: hand-made glow/spark/shard/ring/smoke/star

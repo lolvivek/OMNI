@@ -1,6 +1,8 @@
 package com.omni.power.impl;
 
 import com.omni.power.Ability;
+import com.omni.power.Branch;
+import com.omni.power.CastType;
 import com.omni.power.AbilityUtil;
 import com.omni.power.Fx;
 import com.omni.power.Power;
@@ -33,6 +35,10 @@ public class StormbornPower implements Power {
         return "Permanent Speed I. The wind pushes you.";
     }
     @Override public String capstoneTitle() { return "Living Tempest"; }
+    @Override public String branchAName() { return "Stormcaller"; }
+    @Override public String branchBName() { return "Thunder God"; }
+    @Override public String branchADescription() { return "Chain lightning, thunder dash, living tempest."; }
+    @Override public String branchBDescription() { return "Hammer slams and skyfall strikes, god-of-thunder style."; }
 
     /**
      * Real lightning bolt + flash, dense spark burst, branching ground
@@ -76,7 +82,7 @@ public class StormbornPower implements Power {
     public List<Ability> abilities() {
         return List.of(
             // Slot 0 - mastery 0. Sky flash + shake for the caster.
-            new Ability("Lightning Strike", 20f, 0, "Call lightning down where you are looking.", (player, scale, mastery) -> {
+            new Ability("Lightning Strike", 20f, 0, "Call lightning down where you are looking.", CastType.RAISE, (player, scale, mastery) -> {
                 int tier = Fx.tier(mastery);
                 strike(player, AbilityUtil.targetBlock(player, 32), tier);
                 Fx.shake(player, 0.55f, 3f, 8);
@@ -86,7 +92,7 @@ public class StormbornPower implements Power {
             }),
             // Slot 1 - mastery 15. Electric aura: arcs, orbiting sparks,
             // ground ring pulses while the buff lasts.
-            new Ability("Static Surge", 15f, 15, "Surge with static: run faster and jump higher.", (player, scale, mastery) -> {
+            new Ability("Static Surge", 15f, 15, "Surge with static: run faster and jump higher.", CastType.BUFF, false, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 160, 2));
@@ -117,7 +123,7 @@ public class StormbornPower implements Power {
                         SoundEvents.TRIDENT_THUNDER, 0.5f, 1.6f));
             }),
             // Slot 2 - mastery 35. Lightning that jumps enemy to enemy.
-            new Ability("Chain Lightning", 30f, 35, "Lightning arcs from enemy to enemy.", (player, scale, mastery) -> {
+            new Ability("Chain Lightning", 30f, 35, "Lightning arcs from enemy to enemy.", CastType.CHARGE, Branch.A, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 LivingEntity first = AbilityUtil.targetEntity(player, 28);
@@ -171,7 +177,7 @@ public class StormbornPower implements Power {
             }),
             // Slot 3 - mastery 60. Become the lightning: blinding dash
             // that shocks everything you pass through.
-            new Ability("Thunder Dash", 35f, 60, "Dash as living lightning, shocking enemies you pass.", (player, scale, mastery) -> {
+            new Ability("Thunder Dash", 35f, 60, "Dash as living lightning, shocking enemies you pass.", CastType.CHARGE, Branch.A, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 look = player.getLookAngle();
@@ -216,7 +222,7 @@ public class StormbornPower implements Power {
             // Slot 4 - mastery 85. ULT: charge-up (sparks gather, sky
             // crackles), then a storm of staggered strikes + spark rain
             // + branching ground electricity + repeated shake.
-            new Ability("Tempest", 55f, 85, "Summon a storm of lightning strikes around a point.", (player, scale, mastery) -> {
+            new Ability("Tempest", 55f, 85, "Summon a storm of lightning strikes around a point.", CastType.CHARGE, Branch.A, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 BlockPos center = AbilityUtil.targetBlock(player, 32);
@@ -254,6 +260,68 @@ public class StormbornPower implements Power {
                             center.getCenter(), 7.0, 70, Fx.n(6, tier));
                     for (LivingEntity e : AbilityUtil.nearby(player, center.getCenter(), 9)) {
                         AbilityUtil.hurt(player, e, 6f * scale);
+                    }
+                });
+            }),
+            // ---- Branch B (Thunder God): M35 / M60 / M85 ult ----
+            new Ability("Hammer Slam", 32f, 35, "Leap and slam a thunder hammer into the ground.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
+                int tier = Fx.tier(mastery);
+                if (!(player.level() instanceof ServerLevel level)) return;
+                Vec3 look = player.getLookAngle();
+                player.setDeltaMovement(look.x * 0.9, 0.75, look.z * 0.9);
+                player.hurtMarked = true;
+                AbilityUtil.sound(player, SoundEvents.LIGHTNING_BOLT_THUNDER, 0.7f, 1.6f);
+                Fx.schedule(level, 10, () -> {
+                    Vec3 at = player.position();
+                    strike(player, player.blockPosition(), tier);
+                    Fx.expandingRing(level, Fx.dust(0xFFD93B, 1.8f), at.add(0, 0.3, 0), 0.4, 5.5, 8, 1);
+                    Fx.branches(level, ParticleTypes.ELECTRIC_SPARK, at.add(0, 0.2, 0), 5.5, 9);
+                    Fx.shake(player, 1.0f, 4f, 10);
+                    AbilityUtil.sound(player, SoundEvents.ANVIL_LAND, 0.9f, 0.7f);
+                    for (LivingEntity e : AbilityUtil.nearby(player, at, 5.5)) {
+                        AbilityUtil.hurt(player, e, 12f * scale);
+                    }
+                });
+            }),
+            new Ability("Skyfall Hammer", 42f, 60, "Call three hammer strikes down on your enemies.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
+                int tier = Fx.tier(mastery);
+                if (!(player.level() instanceof ServerLevel level)) return;
+                AbilityUtil.sound(player, SoundEvents.LIGHTNING_BOLT_THUNDER, 0.8f, 1.3f);
+                java.util.List<LivingEntity> foes = AbilityUtil.nearby(player, player.position(), 16);
+                for (int i = 0; i < 3; i++) {
+                    final int idx = i;
+                    Fx.schedule(level, 4 + i * 6, () -> {
+                        BlockPos at = foes.isEmpty()
+                                ? AbilityUtil.targetBlock(player, 24)
+                                : foes.get(idx % foes.size()).blockPosition();
+                        strike(player, at, tier);
+                        Fx.shake(player, 0.7f, 3f, 8);
+                        for (LivingEntity e : AbilityUtil.nearby(player, at.getCenter(), 3.5)) {
+                            AbilityUtil.hurt(player, e, 11f * scale);
+                        }
+                    });
+                }
+            }),
+            new Ability("God of Thunder", 58f, 85, "ULT: the sky itself fights for you - a barrage, then the final slam.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
+                int tier = Fx.tier(mastery);
+                if (!(player.level() instanceof ServerLevel level)) return;
+                Fx.charge(player, ParticleTypes.ELECTRIC_SPARK, Fx.dust(0xFFD93B, 1.9f), 8, 3.6 * Fx.sizeMul(tier));
+                AbilityUtil.sound(player, SoundEvents.LIGHTNING_BOLT_THUNDER, 0.9f, 0.8f);
+                Vec3 center = player.position();
+                for (int i = 0; i < 12; i++) {
+                    Fx.schedule(level, 8 + i * 3, () -> {
+                        int dx = ThreadLocalRandom.current().nextInt(-8, 9);
+                        int dz = ThreadLocalRandom.current().nextInt(-8, 9);
+                        strike(player, player.blockPosition().offset(dx, 0, dz), tier);
+                    });
+                }
+                Fx.schedule(level, 46, () -> {
+                    strike(player, player.blockPosition(), tier);
+                    Fx.flash(level, center.add(0, 1, 0), 0xFFD93B, tier);
+                    Fx.expandingRing(level, Fx.dust(0xFFD93B, 2.0f), center.add(0, 0.3, 0), 0.5, 10.0, 10, 1);
+                    Fx.shake(player, 1.6f, 7f, 14);
+                    for (LivingEntity e : AbilityUtil.nearby(player, center, 10)) {
+                        AbilityUtil.hurt(player, e, 16f * scale);
                     }
                 });
             })

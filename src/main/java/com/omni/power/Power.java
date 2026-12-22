@@ -16,8 +16,8 @@ import java.util.List;
  *      textures/gui/ability/<id>_<slot>.png per ability
  *      (32x32, dark bg + glowing silhouette + light frame).
  * That's it - awakening, reroll, HUD, K screen, skill tree and
- * commands pick it up. The skill tree (passives at M10/25/40/55/70/
- * 90, capstone at M100) is generated around your abilities; override
+ * commands pick it up. The branching skill tree (passives at M10/25/40/55/70/90,
+ * capstone at M100) is generated around your abilities; override
  * the default methods below to flavour the M40 passive / capstone.
  */
 public interface Power {
@@ -34,12 +34,29 @@ public interface Power {
     int color();
 
     /**
-     * Abilities in slot order. Convention: 5 abilities unlocking at
-     * mastery 0 / 15 / 35 / 60 / 85 (slot 4 = ult).
+     * Abilities in list order (icon index = position). Convention
+     * (v2.0.0 branching tree): 2 COMMON basics at mastery 0 / 15,
+     * then Branch A at 35 / 60 / 85 (ult) and Branch B at
+     * 35 / 60 / 85 (ult). At mastery 35 the player picks ONE branch
+     * in the K skill tree; the other is locked forever. Powers with
+     * only COMMON abilities still work (no fork).
      */
     List<Ability> abilities();
 
-    /** Particle used for the M90 aura + M100 capstone aura. */
+    /** Branch A name shown in the skill tree, e.g. "Phoenix Path". */
+    default String branchAName() { return "Branch A"; }
+    /** Branch B name shown in the skill tree. */
+    default String branchBName() { return "Branch B"; }
+    /** One-line Branch A flavour for the choice tooltip. */
+    default String branchADescription() { return ""; }
+    /** One-line Branch B flavour for the choice tooltip. */
+    default String branchBDescription() { return ""; }
+
+    /**
+     * Particle flavour for this power (used by some ability FX).
+     * NOTE: v2.0.0 removed the constant M90/M100 body aura - it was
+     * laggy. No constant particles around the player anymore.
+     */
     default ParticleOptions auraParticle() { return ParticleTypes.END_ROD; }
 
     /** Name of the M40 passive node in the skill tree. */

@@ -1,6 +1,8 @@
 package com.omni.power.impl;
 
 import com.omni.power.Ability;
+import com.omni.power.Branch;
+import com.omni.power.CastType;
 import com.omni.power.AbilityUtil;
 import com.omni.power.Fx;
 import com.omni.power.Power;
@@ -29,6 +31,10 @@ public class VoidwalkerPower implements Power {
         return "Permanent night vision. Darkness is home.";
     }
     @Override public String capstoneTitle() { return "Void Emperor"; }
+    @Override public String branchAName() { return "Riftwalker"; }
+    @Override public String branchBName() { return "Shadow Assassin"; }
+    @Override public String branchADescription() { return "Phase, rifts and void grasp."; }
+    @Override public String branchBDescription() { return "Shuriken, death mark and void execution."; }
 
     /** Purple void dust, used for tendrils and swirls. */
     private static final DustParticleOptions VOID_DUST = Fx.dust(0x9B5DE5, 1.9f);
@@ -74,7 +80,7 @@ public class VoidwalkerPower implements Power {
         return List.of(
             // Slot 0 - mastery 0. Vanish in an implosion, afterimage
             // silhouettes along the path, reappear in a void explosion.
-            new Ability("Blink", 15f, 0, "Teleport a short distance where you are looking.", (player, scale, mastery) -> {
+            new Ability("Blink", 15f, 0, "Teleport a short distance where you are looking.", CastType.RAISE, false, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 look = player.getLookAngle();
@@ -111,7 +117,7 @@ public class VoidwalkerPower implements Power {
             }),
             // Slot 1 - mastery 15. Dark shroud explosion + vortex, then
             // wisps and afterimages while invisible.
-            new Ability("Shadow Veil", 25f, 15, "Vanish into shadow and move swiftly, unseen.", (player, scale, mastery) -> {
+            new Ability("Shadow Veil", 25f, 15, "Vanish into shadow and move swiftly, unseen.", CastType.BUFF, false, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 240, 0, false, false));
@@ -143,7 +149,7 @@ public class VoidwalkerPower implements Power {
             }),
             // Slot 2 - mastery 35. Phase through enemies, cutting them
             // with void energy as you pass.
-            new Ability("Phase Strike", 30f, 35, "Dash through enemies, slashing with void energy.", (player, scale, mastery) -> {
+            new Ability("Phase Strike", 30f, 35, "Dash through enemies, slashing with void energy.", CastType.CHARGE, Branch.A, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 look = player.getLookAngle();
@@ -176,7 +182,7 @@ public class VoidwalkerPower implements Power {
             }),
             // Slot 3 - mastery 60. Tear open a rift that drags enemies
             // in and shreds them, then implodes.
-            new Ability("Void Rift", 42f, 60, "Open a rift that drags enemies in and shreds them.", (player, scale, mastery) -> {
+            new Ability("Void Rift", 42f, 60, "Open a rift that drags enemies in and shreds them.", CastType.CHARGE, Branch.A, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 center = AbilityUtil.targetBlock(player, 26).getCenter().add(0, 1.2, 0);
@@ -227,7 +233,7 @@ public class VoidwalkerPower implements Power {
             }),
             // Slot 4 - mastery 85. ULT: charge-up (void gathers), then a
             // huge vortex opens and thick tendrils drag every enemy in.
-            new Ability("Void Grasp", 40f, 85, "Drag nearby enemies toward you with void force.", (player, scale, mastery) -> {
+            new Ability("Void Grasp", 40f, 85, "Drag nearby enemies toward you with void force.", CastType.CHARGE, Branch.A, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Fx.charge(player, ParticleTypes.PORTAL, VOID_DUST,
@@ -279,6 +285,60 @@ public class VoidwalkerPower implements Power {
                             SoundEvents.EVOKER_CAST_SPELL, 0.9f, 0.6f));
                     Fx.schedule(level, 9, () -> AbilityUtil.sound(player,
                             SoundEvents.ENDERMAN_TELEPORT, 0.8f, 0.7f));
+                });
+            }),
+            // ---- Branch B (Shadow Assassin): M35 / M60 / M85 ult ----
+            new Ability("Umbral Shuriken", 28f, 35, "Throw three spinning shadow blades.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
+                int tier = Fx.tier(mastery);
+                AbilityUtil.sound(player, SoundEvents.ENDERMAN_TELEPORT, 0.8f, 1.6f);
+                for (int i = 0; i < 3; i++) {
+                    Fx.projectile(player, ParticleTypes.PORTAL, VOID_DUST, 1.6, 26, 5,
+                            (pos, hit) -> {
+                                if (hit instanceof LivingEntity target && target != player) {
+                                    AbilityUtil.hurt(player, target, 7f * scale);
+                                }
+                                if (player.level() instanceof ServerLevel level) {
+                                    Fx.burst(level, ParticleTypes.PORTAL, pos, Fx.n(24, tier), 0.4, 0.08);
+                                }
+                            });
+                }
+            }),
+            new Ability("Death Mark", 40f, 60, "Teleport behind your target and strike from shadow.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
+                int tier = Fx.tier(mastery);
+                if (!(player.level() instanceof ServerLevel level)) return;
+                LivingEntity target = AbilityUtil.targetEntity(player, 24);
+                AbilityUtil.sound(player, SoundEvents.ENDERMAN_TELEPORT, 1.0f, 0.8f);
+                Fx.burst(level, ParticleTypes.PORTAL, player.position().add(0, 1, 0), Fx.n(50, tier), 0.6, 0.1);
+                if (target != null) {
+                    Vec3 behind = target.position().subtract(target.getLookAngle().scale(1.6));
+                    player.teleportTo(behind.x, target.getY(), behind.z);
+                    AbilityUtil.hurt(player, target, 14f * scale);
+                    target.addEffect(new MobEffectInstance(MobEffects.WITHER, 80, 1));
+                } else {
+                    Vec3 dest = player.position().add(player.getLookAngle().scale(8));
+                    player.teleportTo(dest.x, player.getY(), dest.z);
+                }
+                Fx.burst(level, ParticleTypes.PORTAL, player.position().add(0, 1, 0), Fx.n(50, tier), 0.6, 0.1);
+                Fx.flash(level, player.position().add(0, 1, 0), 0x9B5DE5, tier);
+            }),
+            new Ability("Void Execution", 55f, 85, "ULT: open the abyss - everything nearby is shredded by void.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
+                int tier = Fx.tier(mastery);
+                if (!(player.level() instanceof ServerLevel level)) return;
+                Fx.charge(player, ParticleTypes.PORTAL, VOID_DUST, 8, 3.6 * Fx.sizeMul(tier));
+                AbilityUtil.sound(player, SoundEvents.ENDERMAN_AMBIENT, 1.0f, 0.5f);
+                Vec3 center = player.position();
+                Fx.schedule(level, 8, () -> {
+                    Fx.vortex(level, ParticleTypes.PORTAL, VOID_DUST, center, 5.5, 5.0, 4, 36);
+                    Fx.expandingRing(level, VOID_DUST, center.add(0, 0.4, 0), 0.5, 9.0, 10, 1);
+                    Fx.shake(player, 1.4f, 6f, 12);
+                    AbilityUtil.sound(player, SoundEvents.ENDER_DRAGON_GROWL, 0.8f, 0.6f);
+                    for (LivingEntity e : AbilityUtil.nearby(player, center, 9)) {
+                        AbilityUtil.hurt(player, e, 17f * scale);
+                        e.addEffect(new MobEffectInstance(MobEffects.WITHER, 120, 1));
+                        Vec3 pull = center.subtract(e.position()).normalize().scale(0.7);
+                        e.setDeltaMovement(e.getDeltaMovement().add(pull.x, 0.3, pull.z));
+                        e.hurtMarked = true;
+                    }
                 });
             })
         );

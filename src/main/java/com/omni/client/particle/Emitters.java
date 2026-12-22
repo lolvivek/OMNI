@@ -16,12 +16,14 @@ import static com.omni.particle.OmniParticleOptions.*;
  * circle/ring points via sin/cos, lines by interpolation, spirals by
  * angle+height steps, vortex/gather via attract+swirl gravity modes.
  *
- * Optimization: global budget (OmniParticle.BUDGET), distance culling
- * at 72 blocks, per-packet clamp. All simulation is client-local.
+ * Optimization (v2.0.0 low-end pass): global budget 1800, distance
+ * culling at 48 blocks, per-packet clamp 260, behind-camera skip.
+ * Counts are baked low in Fx.n - no settings needed, it just runs
+ * smooth. Vanilla particle option still scales as a bonus.
  */
 public final class Emitters {
-    private static final double CULL_DIST_SQ = 72.0 * 72.0;
-    private static final int MAX_PER_PACKET = 700;
+    private static final double CULL_DIST_SQ = 48.0 * 48.0;
+    private static final int MAX_PER_PACKET = 260;
 
     private Emitters() {}
 
@@ -31,8 +33,23 @@ public final class Emitters {
         if (level == null || mc.player == null) return;
         double ddx = p.x - mc.player.getX(), ddy = p.y - mc.player.getY(),
                ddz = p.z - mc.player.getZ();
-        if (ddx * ddx + ddy * ddy + ddz * ddz > CULL_DIST_SQ) return;
-        int count = Math.min(p.count, MAX_PER_PACKET);
+        double distSq = ddx * ddx + ddy * ddy + ddz * ddz;
+        if (distSq > CULL_DIST_SQ) return;
+        // Behind-camera skip for distant emitters (not your own cast).
+        if (distSq > 64) {
+            var cam = mc.gameRenderer.getMainCamera();
+            var look = cam.getLookVector();
+            double inv = 1.0 / Math.sqrt(distSq);
+            double dot = (ddx * look.x() + ddy * look.y() + ddz * look.z()) * inv;
+            if (dot < -0.15) return;
+        }
+        // Baked-in low counts (Fx.n) + vanilla particle option bonus.
+        float quality = switch (mc.options.particles().get()) {
+            case ALL -> 1.0f;
+            case DECREASED -> 0.6f;
+            case MINIMAL -> 0.3f;
+        };
+        int count = Math.min(Math.round(p.count * quality), MAX_PER_PACKET);
         count = Math.min(count, OmniParticle.BUDGET - OmniParticle.activeCount);
         if (count <= 0) return;
 

@@ -51,13 +51,19 @@ public final class AbilityUtil {
 
     /** All living entities around a point, excluding the caster. */
     public static List<LivingEntity> nearby(ServerPlayer player, Vec3 center, double radius) {
-        AABB box = new AABB(center, center).inflate(radius);
+        final double capped = Math.min(radius, 12); // perf cap on entity scans
+        AABB box = new AABB(center, center).inflate(capped);
         return player.level().getEntitiesOfClass(LivingEntity.class, box,
-                e -> e != player && e.isAlive() && e.distanceToSqr(center) <= radius * radius);
+                e -> e != player && e.isAlive() && e.distanceToSqr(center) <= capped * capped);
     }
 
-    /** Damage that counts as "your ability" for mastery gain. */
+    /**
+     * Damage that counts as "your ability" for mastery gain.
+     * NEVER damages the caster: your own element does nothing to you
+     * (v2.0.0 - e.g. Stormborn standing in their own Tempest).
+     */
     public static void hurt(ServerPlayer player, LivingEntity target, float damage) {
+        if (target == player) return;
         target.hurt(player.damageSources().magic(), damage);
     }
 

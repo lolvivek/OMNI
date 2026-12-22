@@ -92,7 +92,7 @@ public final class Fx {
     /** Send an emitter to every player close enough to see it. */
     public static void emit(ServerLevel level, EmitterPacket packet) {
         for (ServerPlayer p : level.players()) {
-            if (p.position().distanceToSqr(packet.x, packet.y, packet.z) < 72 * 72) {
+            if (p.position().distanceToSqr(packet.x, packet.y, packet.z) < 48 * 48) {
                 ModNetwork.CHANNEL.send(
                         PacketDistributor.PLAYER.with(() -> p), packet);
             }
@@ -278,8 +278,13 @@ public final class Fx {
     /** Visual tier 0..10 from mastery (tier up every 10 levels). */
     public static int tier(int mastery) { return OmniData.fxTier(mastery); }
 
-    /** Particle-count multiplier for a tier: 1.0x at tier 0, 4.5x at tier 10. */
-    public static float mul(int tier) { return 1f + tier * 0.35f; }
+    /**
+     * Particle-count multiplier for a tier (v2.0.0 low-end pass):
+     * 0.55x at tier 0, 1.75x at tier 10. Was 1.0x..4.5x - counts
+     * cut ~45% early game and ~60% at M100; big sprites/rings keep
+     * ults looking strong without particle spam.
+     */
+    public static float mul(int tier) { return 0.55f + tier * 0.12f; }
 
     /** Radius multiplier for a tier: 1.0x at tier 0, 1.6x at tier 10. */
     public static float sizeMul(int tier) { return 1f + tier * 0.06f; }
@@ -488,10 +493,11 @@ public final class Fx {
     // ------------------------------------------------------------------
 
     /** Shake one player's camera. Intensity ~0.6 small, 2.0 huge. */
-    public static void shake(ServerPlayer player, float intensity,
+    public static void shake(ServerPlayer player, float intensityIn,
                              float fovKick, int durationTicks) {
+        // Lighter shake (low-end / comfort pass): 60% strength.
         ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
-                new ShakePacket(intensity, fovKick, durationTicks));
+                new ShakePacket(intensityIn * 0.6f, fovKick * 0.6f, durationTicks));
     }
 
     /** Shake every player near a point, weaker with distance. */

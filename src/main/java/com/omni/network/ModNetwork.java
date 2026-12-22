@@ -5,9 +5,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
-/** One channel, six packets. Protocol version must match client/server. */
+/** One channel, ten packets. Protocol version must match client/server. */
 public final class ModNetwork {
-    private static final String PROTOCOL = "1";
+    private static final String PROTOCOL = "3";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(OmniMod.MODID, "main"),
             () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
@@ -29,5 +29,13 @@ public final class ModNetwork {
                 ShakePacket::encode, ShakePacket::decode, ShakePacket::handle);
         CHANNEL.registerMessage(id++, EmitterPacket.class,
                 EmitterPacket::encode, EmitterPacket::decode, EmitterPacket::handle);
+        CHANNEL.registerMessage(id++, CastAnimPacket.class,
+                CastAnimPacket::encode, CastAnimPacket::decode, CastAnimPacket::handle);
+        CHANNEL.registerMessage(id++, HealPacket.class,
+                HealPacket::encode, HealPacket::decode, HealPacket::handle);
+        CHANNEL.registerMessage(id++, ChooseBranchPacket.class,
+                ChooseBranchPacket::encode, ChooseBranchPacket::decode, ChooseBranchPacket::handle);
+        CHANNEL.registerMessage(id++, ToggleModePacket.class,
+                ToggleModePacket::encode, ToggleModePacket::decode, ToggleModePacket::handle);
     }
 }

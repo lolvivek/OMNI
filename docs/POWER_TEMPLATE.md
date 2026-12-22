@@ -46,9 +46,17 @@ public class FrostbitePower implements Power {
     public List<Ability> abilities() {
         return List.of(
             // ---- Slot 0: unlocked at mastery 0 ----
-            // new Ability(name, staminaCost, unlockMastery, "description", action)
+            // new Ability(name, staminaCost, unlockMastery, "description", castType, action)
             // Description is optional (shown when hovering the move
             // on the K screen); omit it and the old form still works.
+            // Cast type = body animation while casting (v1.6.0):
+            //   CastType.RAISE  small attack - one hand raised
+            //   CastType.BUFF   self-buff - both hands up briefly
+            //   CastType.CHARGE big attack/ult - both arms held up
+            //                   while power gathers, thrust release
+            // Omit it and Omni guesses from unlockMastery
+            // (<= 15 RAISE, above CHARGE). Needs:
+            //   import com.omni.power.CastType;
             // The action runs on the SERVER. `scale` already includes
             // the player's Power stat + mastery bonus (1.0x at M0,
             // 2.5x at M100): multiply your base damage by it.
@@ -63,7 +71,7 @@ public class FrostbitePower implements Power {
             // Fx.afterimage, Fx.lingerRing, Fx.afterglow, Fx.branches,
             // Fx.thickLine, Fx.spokes, Fx.aura, Fx.shake (screen shake),
             // Fx.schedule / Fx.repeat for timed effects.
-            new Ability("Ice Shard", 15f, 0, "Hurl a shard of ice at your target.", (player, scale, mastery) -> {
+            new Ability("Ice Shard", 15f, 0, "Hurl a shard of ice at your target.", CastType.RAISE, (player, scale, mastery) -> {
                 int tier = Fx.tier(mastery);
                 AbilityUtil.sound(player, SoundEvents.GLASS_BREAK, 0.8f, 1.4f);
                 Fx.projectile(player, ParticleTypes.SNOWFLAKE, ParticleTypes.CLOUD,
@@ -82,7 +90,7 @@ public class FrostbitePower implements Power {
             }),
 
             // ---- Slot 1: unlocked at mastery 15 ----
-            new Ability("Frozen Armour", 25f, 15, (player, scale, mastery) -> {
+            new Ability("Frozen Armour", 25f, 15, "Armour of ice.", CastType.BUFF, (player, scale, mastery) -> {
                 player.addEffect(new MobEffectInstance(
                         MobEffects.DAMAGE_RESISTANCE, 300, 1)); // 15s
                 AbilityUtil.particles(player, ParticleTypes.SNOWFLAKE,
@@ -91,7 +99,7 @@ public class FrostbitePower implements Power {
 
             // ---- Slots 2/3: mastery 35 / 60 (add two more abilities) ----
             // ---- Slot 4 (ult): unlocked at mastery 85 ----
-            new Ability("Blizzard", 50f, 85, (player, scale, mastery) -> {
+            new Ability("Blizzard", 50f, 85, "A storm of ice.", CastType.CHARGE, (player, scale, mastery) -> {
                 for (LivingEntity e : AbilityUtil.nearby(player, player.position(), 8)) {
                     AbilityUtil.hurt(player, e, 10f * scale);
                     e.addEffect(new MobEffectInstance(
@@ -184,3 +192,13 @@ debris. Design one silhouette per ability (ring/vortex/cone/spokes),
 ults get `Fx.charge(...)` anticipation + `Fx.flash` + linger, counts
 scaled with `Fx.n(base, Fx.tier(mastery))`. For full control use
 `Fx.emit(...)` with an `EmitterPacket` shape.
+
+## Branching tree (v2.0.0)
+
+Give your power 8 abilities: 2 COMMON basics (M0/M15, no branch
+argument), then Branch A and Branch B (M35/M60/M85 each, pass
+`Branch.A` / `Branch.B` after the cast type). Override
+`branchAName()/branchBName()` + descriptions. At mastery 35 the
+player clicks a branch in the K tree and chooses FOREVER; the
+other branch locks. Icons: `ability/<id>_0..7.png` in list order.
+Powers with only COMMON abilities still work (no fork).

@@ -3,5 +3,7 @@
   "key.categories.omni": "Omni",
   "key.omni.use_ability": "Use Ability",
   "key.omni.cycle_slot": "Switch Ability",
-  "key.omni.open_screen": "Open Omni Screen"
+  "key.omni.open_screen": "Open Omni Screen",
+  "key.omni.heal": "Heal",
+  "key.omni.toggle_mode": "Battle / Normal Mode"
 }

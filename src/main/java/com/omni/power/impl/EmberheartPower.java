@@ -1,6 +1,8 @@
 package com.omni.power.impl;
 
 import com.omni.power.Ability;
+import com.omni.power.Branch;
+import com.omni.power.CastType;
 import com.omni.power.AbilityUtil;
 import com.omni.power.Fx;
 import com.omni.power.Power;
@@ -28,6 +30,10 @@ public class EmberheartPower implements Power {
         return "Permanent fire resistance. Lava is a bath now.";
     }
     @Override public String capstoneTitle() { return "Phoenix Sovereign"; }
+    @Override public String branchAName() { return "Phoenix Path"; }
+    @Override public String branchBName() { return "Dragon Path"; }
+    @Override public String branchADescription() { return "Wings, magma and rebirth in flame."; }
+    @Override public String branchBDescription() { return "Dragon breath, cyclone and a solar flare."; }
 
     @Override
     public List<Ability> abilities() {
@@ -36,7 +42,7 @@ public class EmberheartPower implements Power {
             // orange dust spiral winding around it, smoke trail, big
             // impact flash + rings + lingering embers. Damage lands on
             // visual impact. Everything scales with visual tier.
-            new Ability("Flame Bolt", 15f, 0, "Hurl a bolt of fire that ignites your target.", (player, scale, mastery) -> {
+            new Ability("Flame Bolt", 15f, 0, "Hurl a bolt of fire that ignites your target.", CastType.RAISE, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 AbilityUtil.sound(player, SoundEvents.BLAZE_SHOOT, 1.0f, 1.0f);
@@ -70,7 +76,7 @@ public class EmberheartPower implements Power {
             }),
             // Slot 1 - mastery 15. Dash with afterimage silhouettes and a
             // thick ember trail, FOV kick so it feels fast.
-            new Ability("Ember Dash", 20f, 15, "Dash forward in a burst of embers.", (player, scale, mastery) -> {
+            new Ability("Ember Dash", 20f, 15, "Dash forward in a burst of embers.", CastType.RAISE, false, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 look = player.getLookAngle();
@@ -104,7 +110,7 @@ public class EmberheartPower implements Power {
             }),
             // Slot 2 - mastery 35. Phoenix launch: fiery wings burst
             // out, you rocket up/forward and glide down on embers.
-            new Ability("Phoenix Wings", 28f, 35, "Launch into the sky on wings of fire and glide down.", (player, scale, mastery) -> {
+            new Ability("Phoenix Wings", 28f, 35, "Launch into the sky on wings of fire and glide down.", CastType.CHARGE, Branch.A, false, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 look = player.getLookAngle();
@@ -139,7 +145,7 @@ public class EmberheartPower implements Power {
             }),
             // Slot 3 - mastery 60. Magma pillars erupt around the
             // target point, burning and launching enemies.
-            new Ability("Magma Eruption", 40f, 60, "Lava pillars erupt from the ground around your target.", (player, scale, mastery) -> {
+            new Ability("Magma Eruption", 40f, 60, "Lava pillars erupt from the ground around your target.", CastType.CHARGE, Branch.A, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 center = AbilityUtil.targetBlock(player, 28).getCenter();
@@ -185,7 +191,7 @@ public class EmberheartPower implements Power {
             // inward, rising sound), then a huge nova: flash, triple
             // rings, fire vortex, smoke column, scorched ground ring,
             // embers raining for seconds, screen shake.
-            new Ability("Inferno Nova", 45f, 85, "Explode in flames, burning everything around you.", (player, scale, mastery) -> {
+            new Ability("Inferno Nova", 45f, 85, "Explode in flames, burning everything around you.", CastType.CHARGE, Branch.A, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Fx.charge(player, ParticleTypes.FLAME, Fx.dust(0xFF6A00, 1.8f),
@@ -242,6 +248,60 @@ public class EmberheartPower implements Power {
                             SoundEvents.BLAZE_AMBIENT, 1.2f, 0.7f));
                     Fx.schedule(level, 8, () -> AbilityUtil.sound(player,
                             SoundEvents.FIRE_AMBIENT, 1.0f, 0.9f));
+                });
+            }),
+            // ---- Branch B (Dragon Path): M35 / M60 / M85 ult ----
+            new Ability("Dragon Breath", 32f, 35, "Breathe a cone of dragon fire that ignites everything ahead.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
+                int tier = Fx.tier(mastery);
+                if (!(player.level() instanceof ServerLevel level)) return;
+                AbilityUtil.sound(player, SoundEvents.ENDER_DRAGON_GROWL, 0.9f, 0.7f);
+                Vec3 eye = player.getEyePosition();
+                Vec3 look = player.getLookAngle().normalize();
+                Fx.repeat(level, 1, 12, step -> {
+                    Vec3 tip = eye.add(look.scale(2 + step * 0.7));
+                    Fx.burst(level, ParticleTypes.FLAME, tip, Fx.n(16, tier), 0.5 + step * 0.08, 0.05);
+                    Fx.burst(level, Fx.dust(0xFF6A00, 1.6f), tip, Fx.n(8, tier), 0.4, 0.03);
+                });
+                for (LivingEntity e : AbilityUtil.nearby(player, eye.add(look.scale(5)), 5.5)) {
+                    Vec3 to = e.position().subtract(player.position()).normalize();
+                    if (to.dot(look) > 0.55) {
+                        AbilityUtil.hurt(player, e, 10f * scale);
+                        e.setSecondsOnFire(5);
+                    }
+                }
+            }),
+            new Ability("Flame Cyclone", 42f, 60, "A spinning firestorm around you burns and pushes enemies.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
+                int tier = Fx.tier(mastery);
+                if (!(player.level() instanceof ServerLevel level)) return;
+                AbilityUtil.sound(player, SoundEvents.BLAZE_SHOOT, 1.0f, 0.6f);
+                Fx.vortex(level, ParticleTypes.FLAME, Fx.dust(0xFF6A00, 1.7f),
+                        player.position(), 3.2, 3.4, 3, 40);
+                Fx.repeat(level, 10, 6, step -> {
+                    for (LivingEntity e : AbilityUtil.nearby(player, player.position(), 4.2)) {
+                        AbilityUtil.hurt(player, e, 4f * scale);
+                        e.setSecondsOnFire(3);
+                        Vec3 push = e.position().subtract(player.position()).normalize().scale(0.55);
+                        e.setDeltaMovement(e.getDeltaMovement().add(push.x, 0.25, push.z));
+                        e.hurtMarked = true;
+                    }
+                });
+            }),
+            new Ability("Solar Flare", 55f, 85, "ULT: gather a miniature sun, then detonate it.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
+                int tier = Fx.tier(mastery);
+                if (!(player.level() instanceof ServerLevel level)) return;
+                Fx.charge(player, ParticleTypes.FLAME, Fx.dust(0xFF6A00, 1.9f), 8, 3.4 * Fx.sizeMul(tier));
+                AbilityUtil.sound(player, SoundEvents.BLAZE_AMBIENT, 1.0f, 0.5f);
+                Vec3 center = player.position().add(0, 1.2, 0);
+                Fx.schedule(level, 8, () -> {
+                    Fx.flash(level, center, 0xFF6A00, tier);
+                    Fx.expandingRing(level, Fx.dust(0xFFB347, 2.0f), player.position().add(0, 0.4, 0), 0.5, 9.0, 10, 1);
+                    Fx.burst(level, ParticleTypes.FLAME, center, Fx.n(160, tier), 2.2, 0.25);
+                    Fx.shake(player, 1.4f, 6f, 12);
+                    AbilityUtil.sound(player, SoundEvents.GENERIC_EXPLODE, 1.0f, 0.8f);
+                    for (LivingEntity e : AbilityUtil.nearby(player, player.position(), 9)) {
+                        AbilityUtil.hurt(player, e, 18f * scale);
+                        e.setSecondsOnFire(8);
+                    }
                 });
             })
         );

@@ -2,6 +2,7 @@ package com.omni.client;
 
 import com.omni.capability.OmniData;
 import com.omni.network.ModNetwork;
+import com.omni.network.ChooseBranchPacket;
 import com.omni.network.SpendStatPacket;
 import com.omni.power.Ability;
 import com.omni.power.Power;
@@ -24,9 +25,11 @@ import java.util.List;
  * character EXP bars, moves list with ability icons. Hovering a move
  * shows its description + stamina cost.
  *
- * Page 1 "Skill Tree" (dark): glowing framed node icons connected by
- * lines, snake layout. Bright = unlocked, dim = locked with mastery
- * requirement. Hover a node for name/description/unlock state.
+ * Page 1 "Skill Tree" (dark): a REAL branching tree (v2.0.0).
+ * Basics run along the middle, at mastery 35 it forks into Branch A
+ * (top) and Branch B (bottom). Click a branch node at M35+ to
+ * choose it FOREVER - the other branch shows a red X, locked.
+ * Hover any node for name/description/state.
  */
 public class OmniScreen extends Screen {
     private static final ResourceLocation PARCHMENT =
@@ -37,6 +40,8 @@ public class OmniScreen extends Screen {
     private static final int INK_FAINT = 0xFF9A7F5E;
 
     private int page = 0; // 0 stats, 1 skill tree
+    /** Clickable branch node rects from last tree render: [x,y,size,branch0A1B]. */
+    private final List<int[]> branchClickRects = new ArrayList<>();
     private final List<Button> plusButtons = new ArrayList<>();
     private Button statsTab, treeTab;
 
@@ -107,7 +112,8 @@ public class OmniScreen extends Screen {
 
         String[] names = {"Health", "Stamina", "Regen", "Power"};
         String[] values = {
-                "+" + d.statHealth + " (" + (20 + d.statHealth * 2) + " HP)",
+                "+" + d.statHealth + " (" + (20 + d.statHealth * 2
+                        + (int) OmniData.levelHealthBonus(d.peakLevel)) + " HP)",
                 "+" + d.statStamina + " (" + (int) d.maxStamina() + ")",
                 "+" + d.statRegen + " (" + String.format("%.1f", d.staminaRegenPerSecond()) + "/s)",
                 "+" + d.statPower + " (x" + String.format("%.2f", d.powerScale()) + ")"};
@@ -119,7 +125,16 @@ public class OmniScreen extends Screen {
             g.drawString(font, values[i], x + 50, y, INK_SOFT, false);
             g.drawString(font, effects[i], x, y + 12, INK_FAINT, false);
         }
-        g.drawString(font, "Character Lv " + d.charLevel, x, py + PANEL_H - 18, INK_SOFT, false);
+        g.drawString(font, "Level " + d.peakLevel + " (XP level, never drops)", x, py + PANEL_H - 42, INK, false);
+        g.drawString(font, "Max HP bonus: +" + (int) OmniData.levelHealthBonus(d.peakLevel)
+                + "  Heal: " + (d.healUnlocked
+                        ? "+" + (int) OmniData.healAmount(d.peakLevel) + " HP [H]"
+                        : "locked"), x, py + PANEL_H - 30, INK_SOFT, false);
+        g.drawString(font, d.healUnlocked
+                        ? "Healing unlocked forever 💚"
+                        : "Heal quest: Witches " + d.witchKills + "/3, Golems "
+                                + d.golemKills + "/2",
+                x, py + PANEL_H - 18, d.healUnlocked ? 0xFF2E7D32 : INK_SOFT, false);
     }
 
     /** @return tooltip lines if the mouse hovers a move, else null. */
@@ -164,7 +179,12 @@ public class OmniScreen extends Screen {
                 0xFF000000 | power.color());
 
         int charY = barY + 22;
-        g.drawString(font, "Level " + d.charLevel, x, charY, INK, false);
+        String branch = d.branchFor(power.id());
+        g.drawString(font, "Lv " + d.peakLevel + (branch == null
+                        ? (mastery >= 35 ? "  CHOOSE BRANCH!" : "")
+                        : "  " + (branch.equals("A")
+                                ? power.branchAName() : power.branchBName())),
+                x, charY, INK, false);
         String cxp = d.charXp + "/" + OmniData.xpForCharLevel(d.charLevel);
         g.drawString(font, cxp, x + colW - font.width(cxp), charY, INK_SOFT, false);
         expBar(g, x, charY + 11, colW,
@@ -175,15 +195,18 @@ public class OmniScreen extends Screen {
         g.drawString(font, "MOVES", x, moveY, INK, false);
         moveY += 13;
         List<Component> tooltip = null;
-        for (int i = 0; i < power.abilities().size(); i++) {
-            Ability a = power.abilities().get(i);
+        java.util.List<Ability> visible =
+                com.omni.power.Branches.visible(power, d.branchFor(power.id()));
+        for (int i = 0; i < visible.size(); i++) {
+            Ability a = visible.get(i);
+            int iconIdx = com.omni.power.Branches.iconIndex(power, a);
             boolean unlocked = mastery >= a.unlockMastery();
             boolean hovered = mouseX >= x - 4 && mouseX < x + colW + 4
                     && mouseY >= moveY - 2 && mouseY < moveY + 14;
             if (hovered) g.fill(x - 4, moveY - 2, x + colW + 4, moveY + 14, 0x223B2A1A);
             // ability icon
             g.blit(new ResourceLocation("omni",
-                            "textures/gui/ability/" + power.id() + "_" + i + ".png"),
+                            "textures/gui/ability/" + power.id() + "_" + iconIdx + ".png"),
                     x, moveY - 1, 14, 14, 0f, 0f, 32, 32, 32, 32);
             if (!unlocked) g.fill(x, moveY - 1, x + 14, moveY + 13, 0x88000000);
             String line = (i == d.selectedSlot ? "> " : "  ") + a.name();
@@ -211,11 +234,12 @@ public class OmniScreen extends Screen {
     }
 
     // ------------------------------------------------------------------
-    // Skill tree page: dark panel, glowing framed nodes, snake layout
+    // Skill tree page: REAL branching tree (v2.0.0)
+    // Basics along the middle -> fork at M35 -> Branch A top,
+    // Branch B bottom -> capstone. Click a branch to choose forever.
     // ------------------------------------------------------------------
     private List<Component> renderTree(GuiGraphics g, OmniData d, int px, int py,
                                        int mouseX, int mouseY) {
-        // dark purple panel with light frame
         g.fill(px, py, px + PANEL_W, py + PANEL_H, 0xFF14101F);
         g.fill(px, py, px + PANEL_W, py + 40, 0xFF1D1530);
         g.fill(px, py + PANEL_H - 34, px + PANEL_W, py + PANEL_H, 0xFF1D1530);
@@ -223,12 +247,12 @@ public class OmniScreen extends Screen {
         g.fill(px, py + PANEL_H - 2, px + PANEL_W, py + PANEL_H, 0xFF8E86B8);
         g.fill(px, py, px + 2, py + PANEL_H, 0xFF8E86B8);
         g.fill(px + PANEL_W - 2, py, px + PANEL_W, py + PANEL_H, 0xFF8E86B8);
-        // star speckles
         for (int i = 0; i < 60; i++) {
             int sx = px + 8 + (i * 67) % (PANEL_W - 16);
             int sy = py + 8 + (i * 41) % (PANEL_H - 16);
             g.fill(sx, sy, sx + 1, sy + 1, 0xFF4A3F75);
         }
+        branchClickRects.clear();
 
         if (!d.isAwakened() || Powers.byId(d.powerId) == null) {
             g.drawCenteredString(font, "Not awakened yet", px + PANEL_W / 2,
@@ -237,6 +261,7 @@ public class OmniScreen extends Screen {
         }
         Power power = Powers.byId(d.powerId);
         int mastery = d.masteryLevel(power.id());
+        String chosen = d.branchFor(power.id());
         List<SkillTree.Node> nodes = SkillTree.nodesFor(power);
         int accent = 0xFF000000 | power.color();
 
@@ -245,83 +270,171 @@ public class OmniScreen extends Screen {
         String mText = "Mastery " + mastery + "/100";
         g.drawString(font, mText, px + PANEL_W - 16 - font.width(mText),
                 py + 12, accent, true);
-        // progress line under title
         g.fill(px + 16, py + 26, px + PANEL_W - 16, py + 28, 0xFF332A52);
         g.fill(px + 16, py + 26,
                 px + 16 + (PANEL_W - 32) * Math.min(100, mastery) / 100,
                 py + 28, accent);
 
-        // node positions: snake, 6 per row
-        int cols = 6, nodeSize = 32;
-        int startX = px + 34, stepX = 54;
-        int rowY1 = py + 52, rowY2 = py + 132;
-        int[][] pos = new int[nodes.size()][2];
-        for (int i = 0; i < nodes.size(); i++) {
-            int row = i / cols, col = i % cols;
-            int visualCol = row % 2 == 0 ? col : cols - 1 - col;
-            pos[i][0] = startX + visualCol * stepX;
-            pos[i][1] = row == 0 ? rowY1 : rowY2;
+        // layout: column by mastery tier, row by branch
+        int nodeSize = 20;
+        java.util.Map<Integer, Integer> colOf = java.util.Map.ofEntries(
+                java.util.Map.entry(0, 0), java.util.Map.entry(10, 1),
+                java.util.Map.entry(15, 2), java.util.Map.entry(25, 3),
+                java.util.Map.entry(35, 4), java.util.Map.entry(40, 5),
+                java.util.Map.entry(55, 6), java.util.Map.entry(60, 7),
+                java.util.Map.entry(70, 8), java.util.Map.entry(85, 9),
+                java.util.Map.entry(90, 10), java.util.Map.entry(100, 11));
+        int startX = px + 18, stepX = 27;
+        int rowA = py + 56, rowC = py + 100, rowB = py + 144;
+        java.util.Map<SkillTree.Node, int[]> pos = new java.util.HashMap<>();
+        for (SkillTree.Node node : nodes) {
+            int col = colOf.getOrDefault(node.mastery(), 0);
+            int y = switch (node.branch()) {
+                case A -> rowA;
+                case B -> rowB;
+                case COMMON -> rowC;
+            };
+            pos.put(node, new int[]{startX + col * stepX, y});
         }
-        // connecting lines (under nodes)
-        for (int i = 0; i + 1 < nodes.size(); i++) {
-            boolean lit = mastery >= nodes.get(i + 1).mastery();
-            int color = lit ? accent : 0xFF4A3F75;
-            int x1 = pos[i][0] + nodeSize / 2, y1 = pos[i][1] + nodeSize / 2;
-            int x2 = pos[i + 1][0] + nodeSize / 2, y2 = pos[i + 1][1] + nodeSize / 2;
-            if (y1 == y2) {
-                g.fill(Math.min(x1, x2), y1 - 1, Math.max(x1, x2), y1 + 2, color);
-            } else {
-                g.fill(x1 - 1, Math.min(y1, y2), x1 + 2, Math.max(y1, y2), color);
-            }
+        // branch labels
+        g.drawString(font, "▲ " + power.branchAName(), px + 18, py + 42,
+                chosen != null && chosen.equals("B") ? 0xFF665577 : accent, true);
+        g.drawString(font, "▼ " + power.branchBName(), px + 18, py + 172,
+                chosen != null && chosen.equals("A") ? 0xFF665577 : accent, true);
+
+        // connecting lines: basics chain, fork, branch chains, capstone
+        java.util.function.BiConsumer<SkillTree.Node, SkillTree.Node> line =
+                (n1, n2) -> {
+                    if (n1 == null || n2 == null) return;
+                    boolean dead = com.omni.power.Branches.lockedForever(
+                            new Ability("", 0, 0, "", com.omni.power.CastType.RAISE,
+                                    n2.branch(), (pl, sc, ma) -> {}), chosen)
+                            || com.omni.power.Branches.lockedForever(
+                            new Ability("", 0, 0, "", com.omni.power.CastType.RAISE,
+                                    n1.branch(), (pl, sc, ma) -> {}), chosen);
+                    boolean lit = !dead && mastery >= n2.mastery()
+                            && (n2.branch() == com.omni.power.Branch.COMMON
+                                || chosen != null);
+                    int color = dead ? 0xFF552233 : lit ? accent : 0xFF4A3F75;
+                    int[] a = pos.get(n1), b = pos.get(n2);
+                    int x1 = a[0] + nodeSize / 2, y1 = a[1] + nodeSize / 2;
+                    int x2 = b[0] + nodeSize / 2, y2 = b[1] + nodeSize / 2;
+                    // elbow line: horizontal then vertical then horizontal
+                    int midX = (x1 + x2) / 2;
+                    g.fill(Math.min(x1, midX), y1 - 1, Math.max(x1, midX), y1 + 2, color);
+                    g.fill(midX - 1, Math.min(y1, y2), midX + 2, Math.max(y1, y2), color);
+                    g.fill(Math.min(midX, x2), y2 - 1, Math.max(midX, x2), y2 + 2, color);
+                };
+        java.util.function.Function<Integer, SkillTree.Node> commonAt = m ->
+                nodes.stream().filter(n -> n.mastery() == m
+                        && n.branch() == com.omni.power.Branch.COMMON)
+                        .findFirst().orElse(null);
+        java.util.function.BiFunction<Integer, com.omni.power.Branch, SkillTree.Node> at =
+                (m, br) -> nodes.stream().filter(n -> n.mastery() == m
+                        && n.branch() == br).findFirst().orElse(null);
+        int[] commonChain = {0, 10, 15, 25, 40, 55, 70, 90, 100};
+        for (int i = 0; i + 1 < commonChain.length; i++) {
+            line.accept(commonAt.apply(commonChain[i]),
+                    commonAt.apply(commonChain[i + 1]));
         }
+        for (com.omni.power.Branch br : new com.omni.power.Branch[]{
+                com.omni.power.Branch.A, com.omni.power.Branch.B}) {
+            line.accept(commonAt.apply(25), at.apply(35, br));
+            line.accept(at.apply(35, br), at.apply(60, br));
+            line.accept(at.apply(60, br), at.apply(85, br));
+            line.accept(at.apply(85, br), commonAt.apply(100));
+        }
+
         // nodes
         List<Component> tooltip = null;
-        int nextIdx = -1;
-        for (int i = 0; i < nodes.size(); i++) {
-            if (mastery < nodes.get(i).mastery()) { nextIdx = i; break; }
-        }
-        for (int i = 0; i < nodes.size(); i++) {
-            SkillTree.Node node = nodes.get(i);
-            boolean unlocked = mastery >= node.mastery();
-            int nx = pos[i][0], ny = pos[i][1];
-            // glow frame behind unlocked / next node
-            if (unlocked) {
-                g.fill(nx - 3, ny - 3, nx + nodeSize + 3, ny + nodeSize + 3,
-                        0x66000000 | power.color());
-            } else if (i == nextIdx) {
-                int pulse = (int) (90 + 70 * Math.sin(System.currentTimeMillis() / 280.0));
+        for (SkillTree.Node node : nodes) {
+            int[] xy = pos.get(node);
+            int nx = xy[0], ny = xy[1];
+            boolean branchNode = node.branch() != com.omni.power.Branch.COMMON;
+            boolean dead = branchNode && chosen != null
+                    && !chosen.equals(node.branch().name());
+            boolean chosenBranch = branchNode && chosen != null
+                    && chosen.equals(node.branch().name());
+            boolean unlocked = !dead && mastery >= node.mastery()
+                    && (!branchNode || chosenBranch);
+            boolean canChoose = branchNode && chosen == null
+                    && mastery >= com.omni.power.Branches.BRANCH_MASTERY;
+            if (canChoose) {
+                branchClickRects.add(new int[]{nx, ny, nodeSize,
+                        node.branch() == com.omni.power.Branch.A ? 0 : 1});
+                int pulse = (int) (110 + 80 * Math.sin(System.currentTimeMillis() / 250.0));
                 g.fill(nx - 3, ny - 3, nx + nodeSize + 3, ny + nodeSize + 3,
                         (pulse << 24) | 0xFFFFFF);
+            } else if (unlocked) {
+                g.fill(nx - 2, ny - 2, nx + nodeSize + 2, ny + nodeSize + 2,
+                        0x66000000 | power.color());
             }
             g.blit(new ResourceLocation("omni", "textures/gui/" + node.iconPath()),
                     nx, ny, nodeSize, nodeSize, 0f, 0f, 32, 32, 32, 32);
-            if (!unlocked) g.fill(nx, ny, nx + nodeSize, ny + nodeSize, 0x990A0814);
-            // mastery label under node
-            String label = "M" + node.mastery();
-            g.drawCenteredString(font, label, nx + nodeSize / 2, ny + nodeSize + 4,
+            if (dead) {
+                g.fill(nx, ny, nx + nodeSize, ny + nodeSize, 0xAA1A0A12);
+                // red X: locked forever
+                for (int i = 0; i < nodeSize; i++) {
+                    g.fill(nx + i, ny + i, nx + i + 2, ny + i + 2, 0xFFFF3344);
+                    g.fill(nx + nodeSize - i - 2, ny + i,
+                            nx + nodeSize - i, ny + i + 2, 0xFFFF3344);
+                }
+            } else if (!unlocked) {
+                g.fill(nx, ny, nx + nodeSize, ny + nodeSize, 0x990A0814);
+            }
+            g.drawCenteredString(font, "M" + node.mastery(),
+                    nx + nodeSize / 2, ny + nodeSize + 2,
                     unlocked ? 0xFFFFFFFF : 0xFF8E86B8);
             if (mouseX >= nx && mouseX < nx + nodeSize
                     && mouseY >= ny && mouseY < ny + nodeSize) {
                 tooltip = new ArrayList<>();
                 tooltip.add(Component.literal(node.name()));
                 tooltip.add(Component.literal(node.description()));
-                tooltip.add(Component.literal(unlocked
-                        ? "Unlocked (Mastery " + node.mastery() + ")"
-                        : "Locked - needs Mastery " + node.mastery()
-                                + " (you: " + mastery + ")"));
+                if (dead) {
+                    tooltip.add(Component.literal(
+                            "✖ Locked forever - you chose the other branch"));
+                } else if (canChoose) {
+                    tooltip.add(Component.literal("CLICK to choose "
+                            + (node.branch() == com.omni.power.Branch.A
+                                    ? power.branchAName() : power.branchBName())
+                            + " FOREVER (other branch locks)"));
+                } else if (branchNode && chosen == null) {
+                    tooltip.add(Component.literal(
+                            "Choose this branch at Mastery 35 (click)"));
+                } else {
+                    tooltip.add(Component.literal(unlocked
+                            ? "Unlocked (Mastery " + node.mastery() + ")"
+                            : "Locked - needs Mastery " + node.mastery()
+                                    + " (you: " + mastery + ")"));
+                }
             }
         }
-        // footer: next unlock / capstone
         String footer;
-        if (nextIdx >= 0) {
-            SkillTree.Node next = nodes.get(nextIdx);
-            footer = "Next: " + next.name() + " at Mastery " + next.mastery();
+        if (chosen == null && mastery >= com.omni.power.Branches.BRANCH_MASTERY) {
+            footer = "⚠ Click Branch A or B to choose FOREVER ⚠";
+        } else if (chosen == null) {
+            footer = "Basics first - tree forks at Mastery 35";
         } else {
-            footer = "★ " + power.capstoneTitle() + " — tree complete! ★";
+            footer = (chosen.equals("A") ? power.branchAName() : power.branchBName())
+                    + " chosen — other branch locked forever";
         }
         g.drawCenteredString(font, footer, px + PANEL_W / 2,
                 py + PANEL_H - 22, 0xFFE8E4FF);
         return tooltip;
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (page == 1 && button == 0) {
+            for (int[] r : branchClickRects) {
+                if (mouseX >= r[0] && mouseX < r[0] + r[2]
+                        && mouseY >= r[1] && mouseY < r[1] + r[2]) {
+                    ModNetwork.CHANNEL.sendToServer(new ChooseBranchPacket(r[3]));
+                    return true;
+                }
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     private void expBar(GuiGraphics g, int x, int y, int w, float frac, int color) {

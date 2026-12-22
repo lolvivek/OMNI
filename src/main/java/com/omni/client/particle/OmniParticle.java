@@ -30,7 +30,7 @@ import net.minecraft.util.Mth;
 public class OmniParticle extends TextureSheetParticle {
     /** Live particle count for the global budget in Emitters. */
     public static int activeCount = 0;
-    public static final int BUDGET = 6000;
+    public static final int BUDGET = 1800; // low-end friendly (was 6000)
 
     private static final ParticleRenderType ADDITIVE = new ParticleRenderType() {
         @Override public void begin(BufferBuilder b, TextureManager tm) {

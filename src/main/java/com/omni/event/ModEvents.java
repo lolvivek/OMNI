@@ -42,6 +42,7 @@ public class ModEvents {
     @SubscribeEvent
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            OmniLogic.observeLevel(player);
             OmniCapability.get(player).ifPresent(data -> {
                 OmniLogic.applyHealthBonus(player, data);
                 OmniLogic.applyPassives(player, data);
@@ -53,6 +54,10 @@ public class ModEvents {
     @SubscribeEvent
     public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            // Peak level / heal / branch survive death via clone NBT.
+            // Respawn in Normal Mode (safer), full basic HP.
+            OmniCapability.get(player).ifPresent(data -> data.battleMode = false);
+            OmniLogic.observeLevel(player);
             OmniCapability.get(player).ifPresent(data -> {
                 OmniLogic.applyHealthBonus(player, data);
                 OmniLogic.applyPassives(player, data);
@@ -66,8 +71,56 @@ public class ModEvents {
      * but doesn't kill you, awakens a random power. Once only -
      * use a Catalyst to reroll later.
      */
+    /**
+     * Elemental immunity (v2.0.0): your own element does NOTHING to
+     * you, whoever it came from.
+     *  - Stormborn: no lightning damage (incl. vanilla lightning
+     *    bolts and your own Tempest / hammer strikes)
+     *  - Emberheart: no fire / lava / hot-floor / burning damage
+     *  - Voidwalker: no wither (shadow) damage
+     *  - Stonefist: no fall damage (earth does not hurt its own;
+     *    covers Meteor Fist / World Breaker landings)
+     *  - Everyone: your own ability magic damage never hits you.
+     * Other players and mobs still take full damage.
+     */
+    private static boolean isOwnElement(ServerPlayer player,
+                                        net.minecraft.world.damagesource.DamageSource source,
+                                        String powerId) {
+        if (source.getEntity() == player
+                && source.is(net.minecraft.world.damagesource.DamageTypes.MAGIC)) {
+            return true;
+        }
+        return switch (powerId) {
+            case "stormborn" -> source.is(
+                    net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT);
+            case "emberheart" -> source.is(
+                    net.minecraft.tags.DamageTypeTags.IS_FIRE);
+            case "voidwalker" -> source.is(
+                    net.minecraft.world.damagesource.DamageTypes.WITHER);
+            case "stonefist" -> source.is(
+                    net.minecraft.world.damagesource.DamageTypes.FALL);
+            default -> false;
+        };
+    }
+
     @SubscribeEvent
     public static void hurt(LivingHurtEvent event) {
+        // Elemental immunity first: cancel before anything else.
+        if (event.getEntity() instanceof ServerPlayer victim) {
+            boolean[] immune = {false};
+            OmniCapability.get(victim).ifPresent(data -> {
+                if (data.isAwakened()
+                        && isOwnElement(victim, event.getSource(), data.powerId)) {
+                    immune[0] = true;
+                }
+            });
+            if (immune[0]) {
+                event.setCanceled(true);
+                // Also stop burning visuals for Emberheart.
+                if (victim.isOnFire()) victim.clearFire();
+                return;
+            }
+        }
         // Player taking damage
         if (event.getEntity() instanceof ServerPlayer player) {
             float healthAfter = player.getHealth() - event.getAmount();
@@ -91,13 +144,41 @@ public class ModEvents {
         }
     }
 
-    /** Kills give character XP (+ mastery if awakened). */
+    /** Kills give character XP (+ mastery if awakened) + heal quest. */
     @SubscribeEvent
     public static void death(LivingDeathEvent event) {
         Entity killer = event.getSource().getEntity();
         if (killer instanceof ServerPlayer player && event.getEntity() != player) {
             OmniLogic.gainCharXp(player, 15);
             OmniLogic.gainMastery(player, 8);
+            // Healing quest (v2.0.0): 3 Witches + 2 Iron Golems.
+            boolean witch = event.getEntity().getType()
+                    == net.minecraft.world.entity.EntityType.WITCH;
+            boolean golem = event.getEntity().getType()
+                    == net.minecraft.world.entity.EntityType.IRON_GOLEM;
+            if (witch || golem) {
+                OmniCapability.get(player).ifPresent(data -> {
+                    if (data.healUnlocked) return;
+                    boolean justUnlocked = data.addQuestKill(witch);
+                    if (justUnlocked) {
+                        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                                "💚 HEALING UNLOCKED! Press H to heal (costs stamina, "
+                                        + "stronger as your level grows).")
+                                .withStyle(net.minecraft.ChatFormatting.GREEN,
+                                        net.minecraft.ChatFormatting.BOLD));
+                        com.omni.power.AbilityUtil.sound(player,
+                                net.minecraft.sounds.SoundEvents.PLAYER_LEVELUP, 1.0f, 1.4f);
+                    } else {
+                        player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                                "Heal quest: Witches " + data.witchKills + "/"
+                                        + com.omni.capability.OmniData.HEAL_WITCHES_NEEDED
+                                        + "  Iron Golems " + data.golemKills + "/"
+                                        + com.omni.capability.OmniData.HEAL_GOLEMS_NEEDED)
+                                .withStyle(net.minecraft.ChatFormatting.GREEN), true);
+                    }
+                    OmniLogic.sync(player);
+                });
+            }
         }
     }
 
@@ -107,7 +188,10 @@ public class ModEvents {
         if (event.phase != TickEvent.Phase.END) return;
         if (!(event.player instanceof ServerPlayer player)) return;
         OmniCapability.get(player).ifPresent(data -> {
-            if (!data.isAwakened()) return;
+            if (!data.isAwakened()) {
+                if (player.tickCount % 20 == 0) OmniLogic.observeLevel(player);
+                return;
+            }
             int mastery = data.masteryLevel(data.powerId);
             float max = data.maxStamina();
             if (data.stamina < max) {
@@ -117,28 +201,10 @@ public class ModEvents {
             }
             // Refresh M40 passive effects once a second.
             if (player.tickCount % 20 == 0) OmniLogic.applyPassives(player, data);
-            // M90 aura / M100 capstone aura particles.
-            if (mastery >= 90 && player.level() instanceof
-                    net.minecraft.server.level.ServerLevel level) {
-                com.omni.power.Power power = Powers.byId(data.powerId);
-                if (power != null) {
-                    boolean capstone = mastery >= 100;
-                    if (player.tickCount % (capstone ? 3 : 6) == 0) {
-                        com.omni.power.Fx.burst(level, power.auraParticle(),
-                                player.position().add(0, 1.0, 0),
-                                capstone ? 7 : 4, 0.5, 0.03);
-                        com.omni.power.Fx.burst(level,
-                                com.omni.power.Fx.dust(power.color(), 0.9f),
-                                player.position().add(0, 0.6, 0),
-                                capstone ? 5 : 3, 0.55, 0.02);
-                    }
-                    if (capstone && player.tickCount % 40 == 0) {
-                        com.omni.power.Fx.expandingRing(level,
-                                com.omni.power.Fx.dust(power.color(), 1.8f),
-                                player.position().add(0, 0.2, 0), 0.4, 1.9, 6, 1);
-                    }
-                }
-            }
+            // v2.0.0: NO constant M90/M100 aura particles (laggy,
+            // removed on purpose). Capstone = damage + title only.
+            // Keep peak level mirrored to vanilla XP level.
+            if (player.tickCount % 20 == 0) OmniLogic.observeLevel(player);
         });
     }
 

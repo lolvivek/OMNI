@@ -3,8 +3,11 @@ package com.omni.event;
 import com.omni.capability.OmniCapability;
 import com.omni.capability.OmniData;
 import com.omni.network.ModNetwork;
+import com.omni.network.CastAnimPacket;
 import com.omni.network.SyncDataPacket;
 import com.omni.power.Ability;
+import com.omni.power.Branches;
+import com.omni.power.CastType;
 import com.omni.power.AbilityUtil;
 import com.omni.power.Power;
 import com.omni.power.Powers;
@@ -68,8 +71,11 @@ public final class OmniLogic {
             if (!data.isAwakened()) return;
             Power power = Powers.byId(data.powerId);
             if (power == null || power.abilities().isEmpty()) return;
-            int slot = Math.floorMod(data.selectedSlot, power.abilities().size());
-            Ability ability = power.abilities().get(slot);
+            // v2.0.0 branching: only COMMON + chosen branch abilities.
+            java.util.List<Ability> visible =
+                    Branches.visible(power, data.branchFor(power.id()));
+            int slot = Math.floorMod(data.selectedSlot, visible.size());
+            Ability ability = visible.get(slot);
             int mastery = data.masteryLevel(power.id());
 
             if (mastery < ability.unlockMastery()) {
@@ -77,6 +83,15 @@ public final class OmniLogic {
                         ability.name() + " unlocks at mastery " + ability.unlockMastery()
                                 + " (you are " + mastery + ")")
                         .withStyle(ChatFormatting.RED), true);
+                return;
+            }
+            // Battle Mode gate: attacking abilities need Battle Mode.
+            // Healing + non-violent moves work in Normal Mode.
+            if (!data.battleMode && ability.violent()) {
+                player.displayClientMessage(Component.literal(
+                        "⚔ Enter Battle Mode [B] to use " + ability.name())
+                        .withStyle(ChatFormatting.RED), true);
+                AbilityUtil.sound(player, SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.7f);
                 return;
             }
             float cost = OmniData.effectiveCost(ability.staminaCost(), mastery);
@@ -91,7 +106,16 @@ public final class OmniLogic {
             // Damage scale: Power stat x mastery (1.0x at M0 .. 2.5x at
             // M100) x skill-tree passive damage nodes (M10/M55/M100).
             float scale = data.powerScale() * OmniData.masteryScale(mastery)
-                    * OmniData.passiveDamageMul(mastery);
+                    * OmniData.passiveDamageMul(mastery)
+                    * OmniData.levelDamageMul(data.peakLevel);
+            // Casting animation (v1.6.0): stamina is paid and the
+            // ability is firing, so tell everyone who can see the
+            // caster (plus the caster) to play the body pose. Sent
+            // before the action so the pose starts on the same tick
+            // as the charge-up particles. Visual only.
+            ModNetwork.CHANNEL.send(
+                    PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
+                    new CastAnimPacket(player.getId(), ability.castType()));
             ability.action().use(player, scale, mastery);
             sync(player);
         });
@@ -102,8 +126,10 @@ public final class OmniLogic {
             if (!data.isAwakened()) return;
             Power power = Powers.byId(data.powerId);
             if (power == null || power.abilities().isEmpty()) return;
-            data.selectedSlot = (data.selectedSlot + 1) % power.abilities().size();
-            Ability a = power.abilities().get(data.selectedSlot);
+            java.util.List<Ability> visible =
+                    Branches.visible(power, data.branchFor(power.id()));
+            data.selectedSlot = (data.selectedSlot + 1) % visible.size();
+            Ability a = visible.get(data.selectedSlot);
             int mastery = data.masteryLevel(power.id());
             String lock = mastery < a.unlockMastery()
                     ? " (locked: mastery " + a.unlockMastery() + ")" : "";
@@ -138,9 +164,14 @@ public final class OmniLogic {
         AttributeInstance attr = player.getAttribute(Attributes.MAX_HEALTH);
         if (attr == null) return;
         attr.removeModifier(HEALTH_MODIFIER);
-        if (data.statHealth > 0) {
+        // Battle Mode: full max HP (20 + stat/level bonuses).
+        // Normal Mode: exactly half of that. Growing max HP never
+        // heals you by itself - current HP stays where it was
+        // (toggleMode rescales proportionally on switch).
+        double bonus = data.maxHealth(data.battleMode) - 20.0;
+        if (bonus != 0) {
             attr.addPermanentModifier(new AttributeModifier(HEALTH_MODIFIER,
-                    "omni_health", data.statHealth * 2.0,
+                    "omni_health", bonus,
                     AttributeModifier.Operation.ADDITION));
         }
         if (player.getHealth() > player.getMaxHealth()) {
@@ -230,6 +261,179 @@ public final class OmniLogic {
                 AbilityUtil.sound(player, SoundEvents.PLAYER_LEVELUP, 1.0f, 1.0f);
             }
             sync(player);
+        });
+    }
+
+    /**
+     * Healing (v2.0.0): unlocked forever by killing 3 Witches +
+     * 2 Iron Golems. Press H. Costs stamina, 8s cooldown, heals
+     * more as your (peak) level grows. Low white particles only -
+     * deliberately light, unlike the removed constant aura.
+     */
+    public static void heal(ServerPlayer player) {
+        OmniCapability.get(player).ifPresent(data -> {
+            long now = player.level().getGameTime();
+            if (!data.healUnlocked) {
+                player.displayClientMessage(Component.literal(
+                        "Healing locked: kill " + OmniData.HEAL_WITCHES_NEEDED
+                        + " Witches (" + data.witchKills + "/"
+                        + OmniData.HEAL_WITCHES_NEEDED + ") and "
+                        + OmniData.HEAL_GOLEMS_NEEDED + " Iron Golems ("
+                        + data.golemKills + "/" + OmniData.HEAL_GOLEMS_NEEDED + ")")
+                        .withStyle(ChatFormatting.RED), true);
+                return;
+            }
+            if (now < data.healCooldownEnd) {
+                player.displayClientMessage(Component.literal(
+                        "Heal ready in " + ((data.healCooldownEnd - now + 19) / 20) + "s")
+                        .withStyle(ChatFormatting.YELLOW), true);
+                return;
+            }
+            if (player.getHealth() >= player.getMaxHealth()) {
+                player.displayClientMessage(Component.literal("Already full HP")
+                        .withStyle(ChatFormatting.YELLOW), true);
+                return;
+            }
+            if (data.stamina < OmniData.HEAL_STAMINA_COST) {
+                player.displayClientMessage(Component.literal(
+                        "Not enough stamina to heal (" 
+                        + (int) OmniData.HEAL_STAMINA_COST + ")")
+                        .withStyle(ChatFormatting.RED), true);
+                return;
+            }
+            data.stamina -= OmniData.HEAL_STAMINA_COST;
+            data.healCooldownEnd = now + OmniData.HEAL_COOLDOWN_TICKS;
+            float amount = OmniData.healAmount(data.peakLevel);
+            player.heal(amount);
+            // Both-hands casting pose, visible to everyone nearby.
+            ModNetwork.CHANNEL.send(
+                    PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
+                    new CastAnimPacket(player.getId(), CastType.BUFF));
+            // LOW white particles: a few soft motes rising, nothing more.
+            if (player.level() instanceof net.minecraft.server.level.ServerLevel level) {
+                com.omni.power.Fx.burst(level, ParticleTypes.END_ROD,
+                        player.position().add(0, 1.0, 0), 10, 0.35, 0.02);
+                com.omni.power.Fx.burst(level,
+                        com.omni.power.Fx.dust(0xFFFFFF, 1.1f),
+                        player.position().add(0, 0.6, 0), 8, 0.4, 0.015);
+            }
+            AbilityUtil.sound(player, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.7f, 1.3f);
+            player.displayClientMessage(Component.literal(
+                    "+" + String.format("%.0f", amount) + " HP")
+                    .withStyle(ChatFormatting.GREEN), true);
+            sync(player);
+        });
+    }
+
+    /**
+     * Branch choice from the skill tree (v2.0.0). Server validates:
+     * mastery 35+, not already chosen. Forever - other branch locks.
+     */
+    public static void chooseBranch(ServerPlayer player, String branch) {
+        OmniCapability.get(player).ifPresent(data -> {
+            if (!data.isAwakened()) return;
+            Power power = Powers.byId(data.powerId);
+            if (power == null) return;
+            int mastery = data.masteryLevel(power.id());
+            String existing = data.branchFor(power.id());
+            if (existing != null) {
+                player.displayClientMessage(Component.literal(
+                        "Branch already chosen: " + (existing.equals("A")
+                                ? power.branchAName() : power.branchBName())
+                                + " (locked forever)")
+                        .withStyle(ChatFormatting.RED), true);
+                return;
+            }
+            if (!data.chooseBranch(power.id(), branch, mastery)) {
+                player.displayClientMessage(Component.literal(
+                        "Branch unlocks at Mastery " + Branches.BRANCH_MASTERY
+                                + " (you are " + mastery + ")")
+                        .withStyle(ChatFormatting.RED), true);
+                return;
+            }
+            data.selectedSlot = 0;
+            String name = branch.equals("A")
+                    ? power.branchAName() : power.branchBName();
+            String other = branch.equals("A")
+                    ? power.branchBName() : power.branchAName();
+            player.sendSystemMessage(Component.literal(
+                    "🌿 Branch chosen: " + name + " — " + other
+                            + " is now locked forever.")
+                    .withStyle(s -> s.withColor(power.color()).withBold(true)));
+            AbilityUtil.sound(player, SoundEvents.PLAYER_LEVELUP, 0.8f, 1.2f);
+            sync(player);
+        });
+    }
+
+    /**
+     * Battle / Normal mode toggle (press B, v2.0.0).
+     * Normal: half max HP, attacks locked, heal + non-violent ok.
+     * Battle: full max HP, all powers, ready to fight.
+     * Current HP rescales proportionally - toggling never free-heals.
+     * 3s cooldown. Burst + sound + pose on switch, no constant aura.
+     */
+    public static void toggleMode(ServerPlayer player) {
+        OmniCapability.get(player).ifPresent(data -> {
+            if (!data.isAwakened()) {
+                player.displayClientMessage(Component.literal(
+                        "Awaken a power first (survive at 3 hearts)")
+                        .withStyle(ChatFormatting.RED), true);
+                return;
+            }
+            long now = player.level().getGameTime();
+            if (now < data.modeCooldownEnd) return;
+            data.modeCooldownEnd = now + OmniData.MODE_COOLDOWN_TICKS;
+            float pct = player.getMaxHealth() > 0
+                    ? player.getHealth() / player.getMaxHealth() : 1f;
+            data.battleMode = !data.battleMode;
+            applyHealthBonus(player, data);
+            player.setHealth(Math.max(1f, player.getMaxHealth() * pct));
+            Power power = Powers.byId(data.powerId);
+            int color = power != null ? power.color() : 0xFFFFFF;
+            // Transformation burst (switch only - NO constant aura).
+            if (player.level() instanceof net.minecraft.server.level.ServerLevel level) {
+                com.omni.power.Fx.burst(level,
+                        com.omni.power.Fx.dust(color, 1.6f),
+                        player.position().add(0, 1.0, 0),
+                        data.battleMode ? 45 : 18, 0.6, 0.12);
+                com.omni.power.Fx.expandingRing(level,
+                        com.omni.power.Fx.dust(color, 1.5f),
+                        player.position().add(0, 0.3, 0),
+                        0.3, data.battleMode ? 2.6 : 1.6, 6, 1);
+            }
+            ModNetwork.CHANNEL.send(
+                    PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
+                    new CastAnimPacket(player.getId(),
+                            data.battleMode ? CastType.CHARGE : CastType.BUFF));
+            AbilityUtil.sound(player, data.battleMode
+                    ? SoundEvents.LIGHTNING_BOLT_THUNDER
+                    : SoundEvents.EXPERIENCE_ORB_PICKUP,
+                    0.8f, data.battleMode ? 1.5f : 0.9f);
+            player.displayClientMessage(Component.literal(data.battleMode
+                    ? "⚔ BATTLE MODE - full HP, powers ready!"
+                    : "🕊 NORMAL MODE - basic HP, heal + movement only")
+                    .withStyle(data.battleMode
+                            ? ChatFormatting.RED : ChatFormatting.GREEN,
+                            ChatFormatting.BOLD), true);
+            sync(player);
+        });
+    }
+
+    /**
+     * Mirror vanilla XP level into peakLevel (never decreases, even
+     * after death wipes vanilla XP). Reapplies HP bonus on growth
+     * without healing. Called on login/respawn/XP change/tick.
+     */
+    public static void observeLevel(ServerPlayer player) {
+        OmniCapability.get(player).ifPresent(data -> {
+            if (data.observeVanillaLevel(player.experienceLevel)) {
+                applyHealthBonus(player, data);
+                player.displayClientMessage(Component.literal(
+                        "Omni Level " + data.peakLevel + " (max HP "
+                                + (int) player.getMaxHealth() + ")")
+                        .withStyle(ChatFormatting.GOLD), true);
+                sync(player);
+            }
         });
     }
 }

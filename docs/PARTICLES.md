@@ -4,6 +4,32 @@ Custom client-side particle system (added 1.5.0). The server sends ONE
 small emitter packet per effect; every client simulates the particles
 locally. No entities, no per-particle server cost, no lag route.
 
+## Low-end performance (v2.0.0)
+
+Attacks were lagging low-end devices, so counts were cut hard and
+quality is player-controlled:
+
+- `Fx.n(base, tier)` multiplier: was 1.0x..4.5x, now **0.55x..1.75x**
+  (~45% fewer particles early, ~60% fewer at M100). Ults still read
+  big via larger sprites/rings/flashes, not raw count.
+- Global client budget: 6000 -> **1800** live particles.
+- Per-packet clamp: 700 -> **260**. Distance culling: 72 -> **48**
+  blocks (server send radius too). Behind-camera emitters skipped.
+- No settings to tweak: optimization is baked into the mod itself.
+  Vanilla particle option still scales as a bonus (Decreased 60%,
+  Minimal 30%).
+- No constant emitters/aura. Screen shake at 60% strength.
+- AoE entity scans capped at 12-block radius.
+
+Example counts (one burst, before -> after, baked in):
+
+| Effect | M0 before | M0 after | M100 before | M100 after |
+|---|---|---|---|---|
+| Small bolt burst (base 45) | 45 | 25 | 202 |
+| Charge gather (base 90) | 90 | 50 | 405 |
+| Ult burst (base 160) | 160 | 88 | 720 |
+| World Breaker burst (base 220) | 220 | 121 | 990 |
+
 ## Sprites (hand-made, white = tintable)
 
 `assets/omni/textures/particle/<name>.png` + `assets/omni/particles/<name>.json`

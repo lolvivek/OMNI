@@ -39,19 +39,59 @@ All code, names and assets are original.
 ### Starter powers
 
 | Power | M0 | M15 | M35 | M60 | M85 ult |
-|---|---|---|---|---|---|
+|---|---|---|---|---|
 | **Emberheart** (fire) | Flame Bolt | Ember Dash | Phoenix Wings — launch + glide | Magma Eruption — lava pillars | Inferno Nova |
 | **Stormborn** (lightning) | Lightning Strike | Static Surge | Chain Lightning | Thunder Dash | Tempest |
 | **Voidwalker** (shadow) | Blink | Shadow Veil | Phase Strike | Void Rift — pull zone | Void Grasp |
 | **Stonefist** (earth) | Seismic Slam | Stone Skin | Earth Wall — temp wall | Boulder Throw | Meteor Fist — leap slam |
 
-### Controls
+### Branching skill tree, healing, levels (v2.0.0)
+
+Basics first; at **Mastery 35** the K skill tree forks - click
+**Branch A or B** to choose FOREVER (other branch locks, red X).
+Each power has two different paths with their own ult.
+
+**Healing:** kill **3 Witches + 2 Iron Golems** to unlock forever,
+then press **H** (30 stamina, 8s cooldown). Heals more as your
+level grows (4 HP at Lv0 -> 24 HP at Lv50), low white particles.
+
+**Level:** mirrors your highest Minecraft XP level and never
+drops, even after death. Max HP +1 heart per 5 levels (cap +10
+hearts at Lv50), ability strength up to +25%.
+
+**Battle / Normal Mode (B):** Normal = half max HP, attacks
+locked, healing + non-violent moves (dash/blink/veil/shield/wall/
+flight) allowed. Battle = full HP, all powers. HP rescales
+proportionally on switch, 3s cooldown, respawn in Normal.
+
+**Elemental immunity:** your own element cannot hurt you
+(Stormborn vs lightning, Emberheart vs fire/lava, Voidwalker vs
+wither, Stonefist vs fall damage, own AoE never hits the caster).
+
+**Commands:** `/omni set emberheart|stormborn|voidwalker|stonefist`
+(tab-completes), `/omni mastery <0-100>`, `/omni points <n>`,
+`/omni level <n>`, `/omni healunlock`, `/omni reset`. Works in
+singleplayer/creative/op - no cheats toggle needed in singleplayer.
+
+No constant aura at M90/M100 anymore (it was laggy) - capstone is
+damage + title only. HUD hotbar is compact now.
+
+## Casting animations
+
+Small attacks raise one hand and cast; self-buffs raise both hands;
+big attacks and ults hold both arms overhead while power gathers,
+then thrust forward on release. Visible in third person, to other
+players, and as a hand lift in first person.
+
+## Controls
 
 | Key | Action |
 |---|---|
 | **R** | Use selected ability |
 | **V** | Switch ability slot |
-| **K** | Stats screen (spend stat points) |
+| **K** | Stats / branching skill tree (click branch at M35) |
+| **H** | Heal (after 3 Witch + 2 Iron Golem quest) |
+| **B** | Battle Mode / Normal Mode toggle |
 
 Rebindable in Options → Controls → Omni.
 
@@ -77,7 +117,7 @@ Needs **JDK 17**.
 ./gradlew build
 ```
 
-Jar appears in `build/libs/omni-1.5.0.jar`. Drop it into your
+Jar appears in `build/libs/omni-2.0.0.jar`. Drop it into your
 Minecraft `mods/` folder with **Forge 1.20.1 (47.x)** installed.
 Works in singleplayer and on servers (players need the mod too).
 
