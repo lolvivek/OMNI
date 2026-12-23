@@ -125,6 +125,28 @@ public final class Fx {
     static int hot(int rgb) { return mix(rgb, 0xFFFFFF, 0.38f); }
     static int dark(int rgb) { return mix(rgb, 0x0A0612, 0.62f); }
 
+    /**
+     * v2.5.0 pixel flames: vanilla FLAME / SMALL_FLAME / LAVA calls
+     * are upgraded to the hand-made pixel-art flame sprite (swirling
+     * teardrop, layered glow, white-cyan core, pink streaks, 4
+     * flicker frames). Bigger + fewer than vanilla flames so each
+     * one reads as a little pixel flame, same particle budget.
+     */
+    static boolean isFire(ParticleOptions type) {
+        return type == ParticleTypes.FLAME
+                || type == ParticleTypes.SMALL_FLAME
+                || type == ParticleTypes.LAVA;
+    }
+
+    private static void flameEmit(ServerLevel level, int kind, Vec3 pos,
+            Vec3 dir, int count, float radius, float speed, float size,
+            int lifetime, float aux) {
+        emit(level, kind, ModParticles.S_FLAME, pos, dir,
+                0xFFFFFF, 0xFF9A5C, Math.max(1, count), radius, speed,
+                size, lifetime, OmniParticleOptions.G_RISE, 0.0035f,
+                0.92f, 0f, 0.97f, aux);
+    }
+
     // ------------------------------------------------------------------
     // One-shot shapes
     // ------------------------------------------------------------------
@@ -141,6 +163,23 @@ public final class Fx {
                     (float) (speed * 0.6));
             return;
         }
+        if (type == ParticleTypes.LARGE_SMOKE) {
+            emit(level, EmitterPacket.BURST, ModParticles.S_SMOKE, pos,
+                    Vec3.ZERO, 0x3A3A42, 0x141418,
+                    Math.max(1, count / 2), (float) spread,
+                    (float) Math.max(0.01, speed * 0.6), 0.30f, 34,
+                    OmniParticleOptions.G_RISE, 0.004f, 0.94f, 0.1f,
+                    0.38f, 0.03f);
+            return;
+        }
+        if (isFire(type)) {
+            float size = type == ParticleTypes.LAVA ? 0.15f : 0.21f;
+            flameEmit(level, EmitterPacket.BURST, pos, Vec3.ZERO,
+                    Math.max(1, (int) (count * 0.65f)), (float) spread,
+                    (float) Math.max(0.02, speed), size, 24,
+                    (float) (speed * 0.7));
+            return;
+        }
         level.sendParticles(type, pos.x, pos.y, pos.z, count,
                 spread, spread, spread, speed);
     }
@@ -153,6 +192,12 @@ public final class Fx {
             emit(level, EmitterPacket.RING, ModParticles.S_GLOW, center, Vec3.ZERO,
                     hot(rgb), dark(rgb), points, (float) radius, 0.03f,
                     0.13f, 22, OmniParticleOptions.G_NONE, 0f, 0.94f, 0f, 0.9f, 0.01f);
+            return;
+        }
+        if (isFire(type)) {
+            flameEmit(level, EmitterPacket.RING, center, Vec3.ZERO,
+                    Math.max(6, (int) (points * 0.7f)), (float) radius,
+                    0.02f, 0.23f, 26, 0.03f);
             return;
         }
         for (int i = 0; i < points; i++) {
@@ -184,6 +229,14 @@ public final class Fx {
                     0f, 0.985f, 0.3f, 0.9f, 0.03f);
             return;
         }
+        if (isFire(type)) {
+            int life = Math.max(10, steps * intervalTicks + 8);
+            float expand = (float) ((toRadius - fromRadius) / Math.max(1, life));
+            flameEmit(level, EmitterPacket.RING, center, Vec3.ZERO,
+                    Math.max(20, (int) (toRadius * 9)), (float) fromRadius,
+                    expand, 0.26f, life, 0.04f);
+            return;
+        }
         repeat(level, intervalTicks, steps, step -> {
             double r = fromRadius + (toRadius - fromRadius) * step / Math.max(1, steps - 1);
             ring(level, type, center, r, Math.max(12, (int) (r * 10)));
@@ -199,6 +252,12 @@ public final class Fx {
                     hot(rgb), dark(rgb), steps * 4, (float) radius,
                     (float) height, 0.13f, 34, OmniParticleOptions.G_RISE,
                     0.004f, 0.96f, 0f, 0.95f, 2f);
+            return;
+        }
+        if (isFire(type)) {
+            flameEmit(level, EmitterPacket.SPIRAL, base, Vec3.ZERO,
+                    steps * 3, (float) radius, (float) height, 0.22f,
+                    34, 2f);
             return;
         }
         repeat(level, intervalTicks, steps, step -> {
@@ -224,6 +283,13 @@ public final class Fx {
                     Math.max(3, (int) (delta.length() / spacing)),
                     0.06f, 0.008f, 0.14f, 18, OmniParticleOptions.G_NONE, 0f,
                     0.92f, 0.25f, 0.95f, 0f);
+            return;
+        }
+        if (isFire(type)) {
+            Vec3 delta = to.subtract(from);
+            flameEmit(level, EmitterPacket.LINE, from, delta,
+                    Math.max(3, (int) (delta.length() / spacing)),
+                    0.08f, 0.01f, 0.22f, 20, 0f);
             return;
         }
         double dist = from.distanceTo(to);
@@ -346,8 +412,12 @@ public final class Fx {
                         Math.sin(a) * radius * shrink);
                 // velocity points inward so particles visibly get sucked in
                 Vec3 vel = chest.subtract(from).normalize().scale(0.22);
-                level.sendParticles(i % 2 == 0 ? type : dustType,
-                        from.x, from.y, from.z, 0, vel.x, vel.y, vel.z, 1.0);
+                if (i % 2 == 0 && isFire(type)) {
+                    burst(level, type, from, 1, 0.05, 0.01);
+                } else {
+                    level.sendParticles(i % 2 == 0 ? type : dustType,
+                            from.x, from.y, from.z, 0, vel.x, vel.y, vel.z, 1.0);
+                }
             }
             burst(level, dustType, chest, 3, 0.15, 0.01);
         });
@@ -371,9 +441,14 @@ public final class Fx {
             for (int arm = 0; arm < arms; arm++) {
                 double a = spin + arm * (Math.PI * 2 / arms);
                 double r = radius * (1.0 - 0.45 * t);
-                level.sendParticles(arm % 2 == 0 ? type : dustType,
-                        base.x + Math.cos(a) * r, base.y + height * t,
-                        base.z + Math.sin(a) * r, 2, 0.04, 0.04, 0.04, 0.01);
+                Vec3 vp = new Vec3(base.x + Math.cos(a) * r,
+                        base.y + height * t, base.z + Math.sin(a) * r);
+                if (arm % 2 == 0 && isFire(type)) {
+                    burst(level, type, vp, 2, 0.06, 0.01);
+                } else {
+                    level.sendParticles(arm % 2 == 0 ? type : dustType,
+                            vp.x, vp.y, vp.z, 2, 0.04, 0.04, 0.04, 0.01);
+                }
             }
         });
     }
@@ -420,6 +495,12 @@ public final class Fx {
                     0.97f, 0f, 0.8f, 0.03f);
             return;
         }
+        if (isFire(type)) {
+            flameEmit(level, EmitterPacket.RING, center, Vec3.ZERO,
+                    Math.max(16, (int) (radius * 8)), (float) radius,
+                    0.01f, 0.24f, durationTicks, 0.035f);
+            return;
+        }
         repeat(level, 4, durationTicks / 4, step -> {
             double fade = 1.0 - (double) step / Math.max(1, durationTicks / 4 - 1);
             ring(level, type, center, radius,
@@ -438,6 +519,12 @@ public final class Fx {
                     perPulse * durationTicks / 3, (float) radius, 0.015f,
                     0.11f, durationTicks, OmniParticleOptions.G_RISE, 0.006f,
                     0.97f, 0f, 0.9f, 0.05f);
+            return;
+        }
+        if (isFire(type)) {
+            flameEmit(level, EmitterPacket.BURST, center.add(0, 0.25, 0),
+                    Vec3.ZERO, Math.max(4, perPulse * durationTicks / 4),
+                    (float) radius, 0.015f, 0.21f, durationTicks, 0.06f);
             return;
         }
         repeat(level, 3, durationTicks / 3, step -> {
@@ -544,8 +631,17 @@ public final class Fx {
         repeat(level, 1, steps, step -> {
             if (done[0]) return;
             Vec3 pos = start.add(dir.scale((step + 1) * speedPerTick));
-            burst(level, main, pos, particlesPerStep, 0.16, 0.01);
-            if (trail != null) burst(level, trail, pos, particlesPerStep / 2, 0.24, 0.01);
+            // Continuous trail (v2.5.0): substep interpolation so fast
+            // projectiles don't leave burst-then-gap dotted trails.
+            Vec3 prev = start.add(dir.scale(step * speedPerTick));
+            for (int sub = 1; sub <= 3; sub++) {
+                Vec3 p = prev.lerp(pos, sub / 3.0);
+                burst(level, main, p, Math.max(1, particlesPerStep / 2),
+                        0.13, 0.01);
+                if (trail != null && sub == 3) {
+                    burst(level, trail, p, particlesPerStep / 2, 0.24, 0.01);
+                }
+            }
             if (spiralDust != null) {
                 // two dust motes orbiting the flight path
                 Vec3 side = dir.cross(new Vec3(0, 1, 0));

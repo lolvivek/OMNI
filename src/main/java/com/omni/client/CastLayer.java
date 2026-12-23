@@ -37,6 +37,9 @@ public class CastLayer extends RenderLayer<AbstractClientPlayer,
                        float limbSwing, float limbSwingAmount,
                        float partialTick, float ageInTicks,
                        float netHeadYaw, float headPitch) {
+        // In Warden form the human model is hidden - never redraw
+        // human arms; WardenLayer poses the warden arm instead.
+        if (WardenClient.inForm(player.getId())) return;
         CastPose.Pose pose = CastAnimations.poseFor(player, partialTick);
         if (pose == null || pose.blend() <= 0.01f) return;
 

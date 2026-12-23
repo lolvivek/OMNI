@@ -20,27 +20,40 @@ import java.util.function.Supplier;
 public class CastAnimPacket {
     public final int entityId;      // caster's entity id on the client
     public final CastType castType; // RAISE / BUFF / CHARGE
+    /** Move name for the caster's small cast announcement (v2.7.0),
+     *  "" = no announcement (heal/mode/scroll poses). */
+    public final String label;
 
     public CastAnimPacket(int entityId, CastType castType) {
+        this(entityId, castType, "");
+    }
+
+    public CastAnimPacket(int entityId, CastType castType, String label) {
         this.entityId = entityId;
         this.castType = castType;
+        this.label = label == null ? "" : label;
     }
 
     public static void encode(CastAnimPacket p, FriendlyByteBuf buf) {
         buf.writeVarInt(p.entityId);
         buf.writeVarInt(p.castType.ordinal());
+        buf.writeUtf(p.label, 64);
     }
 
     public static CastAnimPacket decode(FriendlyByteBuf buf) {
         return new CastAnimPacket(buf.readVarInt(),
-                CastType.byOrdinal(buf.readVarInt()));
+                CastType.byOrdinal(buf.readVarInt()), buf.readUtf(64));
     }
 
     public static void handle(CastAnimPacket p, Supplier<NetworkEvent.Context> ctx) {
         // DistExecutor: CastAnimations (client-only) never loads on a server.
         ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.omni.client.CastAnimations.start(
-                        p.entityId, p.castType)));
+                () -> () -> {
+                    com.omni.client.CastAnimations.start(p.entityId, p.castType, p.label);
+                    if (!p.label.isEmpty()) {
+                        com.omni.client.ClientSetup.announceCast(p.entityId, p.label);
+                    }
+                }));
         ctx.get().setPacketHandled(true);
     }
 }

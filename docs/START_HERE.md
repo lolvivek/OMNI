@@ -1,23 +1,23 @@
 # Omni — Start Here (simple version) 🗿
 
 You got 2 files:
-- **omni-1.0.0.jar** = the playable mod
+- **omni-2.2.0.jar** = the playable mod
 - **omni-mod-source.zip** = the full project your AI will edit
 
 ## 1. Play it (2 minutes)
 
 1. Install **Forge 1.20.1** in Minecraft.
-2. Put `omni-1.0.0.jar` in your Minecraft `mods` folder.
+2. Put `omni-2.2.0.jar` in your Minecraft `mods` folder.
 3. Start the game. Make a world with **cheats ON**.
 4. Type: `/omni set emberheart`
-5. Press **R** = use power. **V** = change ability. **K** = stats screen.
+5. Press **R** = use power (bare hand). **Z/X** or **V** = change move. **K** = stats. **H** = heal. **B** = battle mode. (All keys rebindable in Controls; hints follow your bindings.)
 
 Want all abilities unlocked for testing? Type: `/omni mastery 100`
 (mastery caps at 100; abilities unlock at 0/15/35/60/85;
-press K then the Skill Tree tab to see your tree)
-Then press V to switch abilities and spam R at zombies. 🔥
+press K then the Passives tab to see your passives)
+Then press X/Z (or V) to switch abilities and spam R at zombies. 🔥
 
-Normal gameplay (no cheats): survive a hit that drops you to **3 hearts or less** → a random power awakens.
+Normal gameplay (no cheats): find a **Power Scroll** (structure chests, rare mob drops, or craft paper + Catalyst + rare items) and right-click it to learn it as your **Main Power** - one per player, permanent, choose carefully! Another scroll will not change it (and won't be consumed).
 
 ## 2. Continue building with your AI
 
@@ -42,12 +42,12 @@ That one line stops your AI from guessing and breaking things.
 > Here is the screenshot/log: [attach it]. Find the cause, fix only that, build to verify.
 
 **Understand the code:**
-> Read AGENTS.md first. Explain like I'm 5: how does awakening work in this mod? Which files do what?
+> Read AGENTS.md first. Explain like I'm 5: how do Power Scrolls work in this mod? Which files do what?
 
 ## 4. If something breaks
 
 - Game crashes on start → check you are on **Forge 1.20.1** (not Fabric, not 1.21).
-- R/V/K do nothing → Options → Controls → Omni, check the keys aren't conflicting.
+- R/Z/X/V/K do nothing → Options → Controls → Omni, check the keys aren't conflicting.
 - Still broken → screenshot it (or send the crash log) to me or your AI with the bug prompt above.
 
 ## Remember

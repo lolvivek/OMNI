@@ -6,7 +6,6 @@ import com.omni.network.ModNetwork;
 import com.omni.network.CastAnimPacket;
 import com.omni.network.SyncDataPacket;
 import com.omni.power.Ability;
-import com.omni.power.Branches;
 import com.omni.power.CastType;
 import com.omni.power.AbilityUtil;
 import com.omni.power.Power;
@@ -32,29 +31,46 @@ public final class OmniLogic {
 
     private OmniLogic() {}
 
+    /** Stamina paid for the cast currently executing (refund on whiff). */
+    public static float lastPaidCost = 0f;
+
     public static void sync(ServerPlayer player) {
         OmniCapability.get(player).ifPresent(data ->
                 ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                         new SyncDataPacket(data.serializeNBT())));
     }
 
-    /** Give a power (awakening, catalyst, or command) with fanfare. */
-    public static void grantPower(ServerPlayer player, Power power, boolean fanfare) {
+    /**
+     * Set the player's MAIN power with fanfare. Used by legacy
+     * scrolls (only when they have no main power yet) and by
+     * admin /omni commands (override). The normal route is
+     * rare Awakening (v2.8.0, see awaken()). Bare-hand casting.
+     * @return true if this was a NEW main power for the player.
+     */
+    public static boolean grantPower(ServerPlayer player, Power power, boolean fanfare) {
         clearPassives(player);
+        com.omni.power.VoidGrab.release(player);
+        com.omni.power.BoulderThrow.release(player);
+        com.omni.power.WardenForm.cleanup(player);
+        com.omni.power.BlinkMark.cleanup(player);
+        boolean[] isNew = {false};
         OmniCapability.get(player).ifPresent(data -> {
-            data.powerId = power.id();
+            isNew[0] = data.adminSetPower(power.id());
+            data.awakeningAttempts = 0;
+            data.awakeningCooldownEnd = 0;
             data.selectedSlot = 0;
             data.stamina = data.maxStamina();
             data.mastery.computeIfAbsent(power.id(), k -> new int[]{0, 0});
             if (fanfare) {
-                player.sendSystemMessage(Component.literal("⚡ YOU HAVE AWAKENED: ")
+                player.sendSystemMessage(Component.literal(isNew[0]
+                        ? "✦ MAIN POWER LEARNED: " : "✦ Main Power: ")
                         .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
                         .append(Component.literal(power.displayName())
                                 .withStyle(s -> s.withColor(power.color()).withBold(true))));
                 player.sendSystemMessage(Component.literal(power.description())
                         .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
                 player.sendSystemMessage(Component.literal(
-                        "R = use ability   V = switch ability   K = stats screen")
+                        "Cast key = use (bare hand)   Z/X or V = switch move   stats key = stats (rebindable in Controls). Your Main Power cannot be changed.")
                         .withStyle(ChatFormatting.YELLOW));
                 AbilityUtil.particles(player, ParticleTypes.END_ROD,
                         player.getX(), player.getY() + 1, player.getZ(), 120, 0.8);
@@ -64,16 +80,104 @@ public final class OmniLogic {
             applyPassives(player, data);
             sync(player);
         });
+        return isNew[0];
+    }
+
+    /**
+     * AWAKENING success (v2.8.0): the rare near-death roll hit.
+     * Loud and epic - this is the moment the whole server hears
+     * about. Grants the Main Power forever, heals to half, brief
+     * Resistance + Slow Falling so the player does not instantly
+     * die to the thing that nearly killed them.
+     * (Failure never reaches here: it is total silence in
+     * ModEvents - no message, sound, particles or packet.)
+     */
+    public static void awaken(ServerPlayer player, Power power) {
+        grantPower(player, power, false);
+        // Safety: half HP + brief protection.
+        if (player.getHealth() < player.getMaxHealth() / 2f) {
+            player.setHealth(player.getMaxHealth() / 2f);
+        }
+        player.addEffect(new MobEffectInstance(
+                MobEffects.DAMAGE_RESISTANCE, 100, 1, false, false));
+        player.addEffect(new MobEffectInstance(
+                MobEffects.SLOW_FALLING, 200, 0, false, false));
+        player.clearFire();
+        // Burst in the power's colour: column spiral + ring + flash.
+        if (player.level() instanceof net.minecraft.server.level.ServerLevel level) {
+            var pos = player.position();
+            com.omni.power.Fx.burst(level,
+                    com.omni.power.Fx.dust(power.color(), 1.8f),
+                    pos.add(0, 1.0, 0), 90, 0.7, 0.16);
+            com.omni.power.Fx.spiral(level,
+                    com.omni.power.Fx.dust(power.color(), 1.5f),
+                    pos, 0.9, 2.6, 14, 1);
+            com.omni.power.Fx.expandingRing(level,
+                    com.omni.power.Fx.dust(power.color(), 1.6f),
+                    pos.add(0, 0.25, 0), 0.4, 3.2, 8, 1);
+            com.omni.power.Fx.flash(level, pos.add(0, 1.2, 0),
+                    power.color(), 6);
+            com.omni.power.Fx.shake(player, 0.9f, 4f, 14);
+        }
+        AbilityUtil.sound(player, SoundEvents.LIGHTNING_BOLT_THUNDER, 1.0f, 0.8f);
+        AbilityUtil.sound(player, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.0f);
+        AbilityUtil.sound(player, SoundEvents.WARDEN_SONIC_BOOM, 0.7f, 1.5f);
+        // Title: big moment, tasteful - fade in, hold, fade out.
+        player.connection.send(new net.minecraft.network.protocol.game
+                .ClientboundSetTitlesAnimationPacket(10, 60, 20));
+        player.connection.send(new net.minecraft.network.protocol.game
+                .ClientboundSetTitleTextPacket(Component.literal("AWAKENED")
+                        .withStyle(s -> s.withColor(power.color()).withBold(true))));
+        player.connection.send(new net.minecraft.network.protocol.game
+                .ClientboundSetSubtitleTextPacket(
+                        Component.literal(power.displayName())
+                                .withStyle(ChatFormatting.WHITE)));
+        // Local detail + controls hint.
+        player.sendSystemMessage(Component.literal("✦ AWAKENED — ")
+                .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+                .append(Component.literal(power.displayName())
+                        .withStyle(s -> s.withColor(power.color()).withBold(true)))
+                .append(Component.literal(" is now your Main Power, forever.")
+                        .withStyle(ChatFormatting.GOLD)));
+        player.sendSystemMessage(Component.literal(power.description())
+                .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+        player.sendSystemMessage(Component.literal(
+                "Cast key = use (bare hand)   Z/X or V = switch move   stats key = stats (rebindable in Controls).")
+                .withStyle(ChatFormatting.YELLOW));
+        // Server moment: everyone hears about an awakening.
+        // (Broadcast via level players - same-dimension; the
+        // manual reobf pipeline has no mapping for
+        // MinecraftServer.getPlayerList().)
+        Component announcement = Component.literal("[Omni] ")
+                .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+                .append(Component.literal(
+                        player.getGameProfile().getName()
+                                + " has awakened ")
+                        .withStyle(ChatFormatting.WHITE))
+                .append(Component.literal(power.displayName() + "!")
+                        .withStyle(s -> s.withColor(power.color())
+                                .withBold(true)));
+        if (player.level() instanceof net.minecraft.server.level.ServerLevel lvl) {
+            for (ServerPlayer p : lvl.players()) {
+                p.sendSystemMessage(announcement);
+            }
+        } else {
+            player.sendSystemMessage(announcement);
+        }
+        sync(player);
     }
 
     public static void useSelectedAbility(ServerPlayer player) {
         OmniCapability.get(player).ifPresent(data -> {
             if (!data.isAwakened()) return;
+            // Anti-spam: min 5 ticks (0.25s) between casts, server-side.
+            long nowTick = player.level().getGameTime();
+            if (nowTick - data.lastCastTick < 5) return;
+            data.lastCastTick = nowTick;
             Power power = Powers.byId(data.powerId);
             if (power == null || power.abilities().isEmpty()) return;
-            // v2.0.0 branching: only COMMON + chosen branch abilities.
-            java.util.List<Ability> visible =
-                    Branches.visible(power, data.branchFor(power.id()));
+            // 5 moves, unlocked by mastery (v2.1.0, no branches).
+            java.util.List<Ability> visible = power.abilities();
             int slot = Math.floorMod(data.selectedSlot, visible.size());
             Ability ability = visible.get(slot);
             int mastery = data.masteryLevel(power.id());
@@ -85,16 +189,89 @@ public final class OmniLogic {
                         .withStyle(ChatFormatting.RED), true);
                 return;
             }
+            // Warden underground: only Sculk Dive (emerge) allowed.
+            if (com.omni.power.WardenForm.isDiving(player)
+                    && !(power.id().equals("warden") && slot == 2)) {
+                player.displayClientMessage(Component.literal(
+                        "Underground! Sneak+cast (Sculk Dive) to emerge")
+                        .withStyle(ChatFormatting.DARK_AQUA), true);
+                return;
+            }
+            // Carry throw is free (second cast).
+            if (power.id().equals("warden") && slot == 1
+                    && com.omni.power.WardenForm.isCarrying(player)) {
+                com.omni.power.WardenForm.dropCarry(player, true);
+                sync(player);
+                return;
+            }
+            // Warden punch on cooldown: no stamina, no fake animation.
+            if (power.id().equals("warden") && slot == 0
+                    && nowTick < data.punchCooldownEnd) {
+                player.displayClientMessage(Component.literal(
+                        "Super Punch ready in "
+                        + ((data.punchCooldownEnd - nowTick + 19) / 20) + "s")
+                        .withStyle(ChatFormatting.YELLOW), true);
+                return;
+            }
             // Battle Mode gate: attacking abilities need Battle Mode.
+            // Warden Punch/Sonic Boom are violent=false on purpose:
+            // allowed in Normal Mode as WEAK versions (manager checks).
             // Healing + non-violent moves work in Normal Mode.
             if (!data.battleMode && ability.violent()) {
                 player.displayClientMessage(Component.literal(
-                        "⚔ Enter Battle Mode [B] to use " + ability.name())
+                        "⚔ Enter Battle Mode (your Battle key) to use " + ability.name())
                         .withStyle(ChatFormatting.RED), true);
                 AbilityUtil.sound(player, SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.7f);
                 return;
             }
-            float cost = OmniData.effectiveCost(ability.staminaCost(), mastery);
+            // v2.2.0 toggle abilities: second cast is FREE (throw/fold).
+            boolean isVoidGrasp = power.id().equals("voidwalker") && slot == 4;
+            boolean isMeteor = power.id().equals("emberheart") && slot == 2;
+            boolean isBoulder = power.id().equals("stonefist") && slot == 3;
+            if (isVoidGrasp && com.omni.power.VoidGrab.isHolding(player)) {
+                ModNetwork.CHANNEL.send(
+                        PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
+                        new CastAnimPacket(player.getId(), CastType.CHARGE, ability.name()));
+                com.omni.power.VoidGrab.throwHeld(player);
+                sync(player);
+                return;
+            }
+            if (isBoulder && com.omni.power.BoulderThrow.isHolding(player)) {
+                ModNetwork.CHANNEL.send(
+                        PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
+                        new CastAnimPacket(player.getId(), CastType.CHARGE, ability.name()));
+                com.omni.power.BoulderThrow.throwHeld(player);
+                sync(player);
+                return;
+            }
+            if (isMeteor && nowTick < data.meteorCooldownEnd) {
+                player.displayClientMessage(Component.literal(
+                        "☄ Meteor Call ready in "
+                        + ((data.meteorCooldownEnd - nowTick + 19) / 20) + "s")
+                        .withStyle(ChatFormatting.YELLOW), true);
+                AbilityUtil.sound(player, SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.6f);
+                return;
+            }
+            if ((isVoidGrasp || isBoulder) && nowTick < data.grabCooldownEnd) {
+                player.displayClientMessage(Component.literal(
+                        ability.name() + " ready in "
+                        + ((data.grabCooldownEnd - nowTick + 19) / 20) + "s")
+                        .withStyle(ChatFormatting.YELLOW), true);
+                return;
+            }
+            float baseCost = ability.staminaCost();
+            // Sneak variants cost more: mass grab / 2x2 chunk / big meteor.
+            if (player.isShiftKeyDown() && isMeteor) baseCost = 50f;
+            if (player.isShiftKeyDown() && isVoidGrasp) baseCost = 55f;
+            if (player.isShiftKeyDown() && isBoulder) baseCost = 50f;
+            // Blink Mark: standing Blink with a live mark drags the
+            // target along - extra stamina for the passenger.
+            boolean isBlink = power.id().equals("voidwalker") && slot == 0;
+            if (isBlink && !player.isShiftKeyDown()
+                    && com.omni.power.BlinkMark.hasValidMark(player)) {
+                baseCost = com.omni.power.BlinkMark.BRING_COST;
+            }
+            float cost = OmniData.effectiveCost(baseCost, mastery);
             if (data.stamina < cost) {
                 player.displayClientMessage(Component.literal("Not enough stamina!")
                         .withStyle(ChatFormatting.RED), true);
@@ -104,7 +281,7 @@ public final class OmniLogic {
             data.stamina -= cost;
             data.lastAbilityTick = player.level().getGameTime();
             // Damage scale: Power stat x mastery (1.0x at M0 .. 2.5x at
-            // M100) x skill-tree passive damage nodes (M10/M55/M100).
+            // M100) x passive damage bonuses (M10/M55/M100).
             float scale = data.powerScale() * OmniData.masteryScale(mastery)
                     * OmniData.passiveDamageMul(mastery)
                     * OmniData.levelDamageMul(data.peakLevel);
@@ -115,29 +292,28 @@ public final class OmniLogic {
             // as the charge-up particles. Visual only.
             ModNetwork.CHANNEL.send(
                     PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
-                    new CastAnimPacket(player.getId(), ability.castType()));
+                    new CastAnimPacket(player.getId(), ability.castType(), ability.name()));
+            lastPaidCost = cost;
             ability.action().use(player, scale, mastery);
             sync(player);
         });
     }
 
-    public static void cycleSlot(ServerPlayer player) {
+    /** dir +1 = next move (V/X/Down), -1 = previous (Z/Up). Wraps
+     *  around and selects locked moves too (shows requirement),
+     *  same as V always did. */
+    public static void cycleSlot(ServerPlayer player, int dir) {
         OmniCapability.get(player).ifPresent(data -> {
             if (!data.isAwakened()) return;
+            long nowTick = player.level().getGameTime();
+            if (nowTick - data.lastCycleTick < 3) return; // anti-spam
+            data.lastCycleTick = nowTick;
             Power power = Powers.byId(data.powerId);
             if (power == null || power.abilities().isEmpty()) return;
-            java.util.List<Ability> visible =
-                    Branches.visible(power, data.branchFor(power.id()));
-            data.selectedSlot = (data.selectedSlot + 1) % visible.size();
-            Ability a = visible.get(data.selectedSlot);
-            int mastery = data.masteryLevel(power.id());
-            String lock = mastery < a.unlockMastery()
-                    ? " (locked: mastery " + a.unlockMastery() + ")" : "";
-            player.displayClientMessage(Component.literal(
-                    "Ability: " + a.name() + "  ["
-                            + (int) OmniData.effectiveCost(a.staminaCost(), mastery)
-                            + " stamina]" + lock)
-                    .withStyle(s -> s.withColor(power.color())), true);
+            java.util.List<Ability> visible = power.abilities();
+            data.selectedSlot = Math.floorMod(data.selectedSlot + (dir < 0 ? -1 : 1), visible.size());
+            // No action-bar text: the HUD name plate fades in on
+            // selection change and disappears after ~2.5s (v2.7.0).
             sync(player);
         });
     }
@@ -164,11 +340,12 @@ public final class OmniLogic {
         AttributeInstance attr = player.getAttribute(Attributes.MAX_HEALTH);
         if (attr == null) return;
         attr.removeModifier(HEALTH_MODIFIER);
-        // Battle Mode: full max HP (20 + stat/level bonuses).
-        // Normal Mode: exactly half of that. Growing max HP never
+        // Battle: 20 + full bonus. Normal: 20 + half bonus
+        // (never below vanilla 10 hearts). Growing max HP never
         // heals you by itself - current HP stays where it was
         // (toggleMode rescales proportionally on switch).
-        double bonus = data.maxHealth(data.battleMode) - 20.0;
+        double bonus = data.maxHealth(data.battleMode) - 20.0
+                + (data.wardenForm ? 10.0 : 0.0); // Warden tank HP
         if (bonus != 0) {
             attr.addPermanentModifier(new AttributeModifier(HEALTH_MODIFIER,
                     "omni_health", bonus,
@@ -183,12 +360,12 @@ public final class OmniLogic {
             UUID.fromString("a1b2c3d4-2222-4222-8333-444455556666");
 
     /**
-     * Skill-tree passives that need applying to the player entity:
+     * Mastery passives that need applying to the player entity:
      * M40 power passive (fire resist / speed / night vision /
      * knockback resist). Called on login, respawn, power grant and
      * every second from the player tick (effects are refreshed).
      * Removing: effects expire in 3s; knockback modifier is removed
-     * here whenever the passive no longer applies (reroll/reset).
+     * here whenever the passive no longer applies (switch/reset).
      */
     public static void applyPassives(ServerPlayer player, OmniData data) {
         int mastery = data.isAwakened() ? data.masteryLevel(data.powerId) : 0;
@@ -211,11 +388,24 @@ public final class OmniLogic {
                     MobEffects.MOVEMENT_SPEED, 70, 0, false, false));
             case "voidwalker" -> player.addEffect(new MobEffectInstance(
                     MobEffects.NIGHT_VISION, 300, 0, false, false));
+            case "frost" -> {
+                // Frostblood: never frozen; Speed I on ice/snow.
+                if (player.getTicksFrozen() > 0) player.setTicksFrozen(0);
+                var below = player.level().getBlockState(
+                        player.blockPosition().below());
+                if (below.is(net.minecraft.tags.BlockTags.ICE)
+                        || below.is(net.minecraft.world.level.block.Blocks.SNOW)
+                        || below.is(net.minecraft.world.level.block.Blocks.SNOW_BLOCK)
+                        || below.is(net.minecraft.world.level.block.Blocks.POWDER_SNOW)) {
+                    player.addEffect(new MobEffectInstance(
+                            MobEffects.MOVEMENT_SPEED, 70, 0, false, false));
+                }
+            }
             default -> { /* custom powers: no built-in M40 effect */ }
         }
     }
 
-    /** Strip passive effects immediately (reroll / reset). */
+    /** Strip passive effects immediately (power switch / reset). */
     public static void clearPassives(ServerPlayer player) {
         player.removeEffect(MobEffects.FIRE_RESISTANCE);
         player.removeEffect(MobEffects.NIGHT_VISION);
@@ -242,7 +432,7 @@ public final class OmniLogic {
                 for (Ability a : power.abilities()) {
                     if (a.unlockMastery() == lvl) {
                         player.sendSystemMessage(Component.literal(
-                                "New ability unlocked: " + a.name() + " (press V to select it)")
+                                "New ability unlocked: " + a.name() + " (select it with your move keys)")
                                 .withStyle(ChatFormatting.GREEN));
                     }
                 }
@@ -256,7 +446,7 @@ public final class OmniLogic {
         OmniCapability.get(player).ifPresent(data -> {
             if (data.addCharXp(xp)) {
                 player.sendSystemMessage(Component.literal(
-                        "Character level " + data.charLevel + "! +1 stat point (press K)")
+                        "Character level " + data.charLevel + "! +1 stat point (open your stats screen)")
                         .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
                 AbilityUtil.sound(player, SoundEvents.PLAYER_LEVELUP, 1.0f, 1.0f);
             }
@@ -326,66 +516,30 @@ public final class OmniLogic {
     }
 
     /**
-     * Branch choice from the skill tree (v2.0.0). Server validates:
-     * mastery 35+, not already chosen. Forever - other branch locks.
-     */
-    public static void chooseBranch(ServerPlayer player, String branch) {
-        OmniCapability.get(player).ifPresent(data -> {
-            if (!data.isAwakened()) return;
-            Power power = Powers.byId(data.powerId);
-            if (power == null) return;
-            int mastery = data.masteryLevel(power.id());
-            String existing = data.branchFor(power.id());
-            if (existing != null) {
-                player.displayClientMessage(Component.literal(
-                        "Branch already chosen: " + (existing.equals("A")
-                                ? power.branchAName() : power.branchBName())
-                                + " (locked forever)")
-                        .withStyle(ChatFormatting.RED), true);
-                return;
-            }
-            if (!data.chooseBranch(power.id(), branch, mastery)) {
-                player.displayClientMessage(Component.literal(
-                        "Branch unlocks at Mastery " + Branches.BRANCH_MASTERY
-                                + " (you are " + mastery + ")")
-                        .withStyle(ChatFormatting.RED), true);
-                return;
-            }
-            data.selectedSlot = 0;
-            String name = branch.equals("A")
-                    ? power.branchAName() : power.branchBName();
-            String other = branch.equals("A")
-                    ? power.branchBName() : power.branchAName();
-            player.sendSystemMessage(Component.literal(
-                    "🌿 Branch chosen: " + name + " — " + other
-                            + " is now locked forever.")
-                    .withStyle(s -> s.withColor(power.color()).withBold(true)));
-            AbilityUtil.sound(player, SoundEvents.PLAYER_LEVELUP, 0.8f, 1.2f);
-            sync(player);
-        });
-    }
-
-    /**
      * Battle / Normal mode toggle (press B, v2.0.0).
-     * Normal: half max HP, attacks locked, heal + non-violent ok.
-     * Battle: full max HP, all powers, ready to fight.
+     * Normal: vanilla 20 HP + half bonus, attacks locked.
+     * Battle: 20 + full bonus, all powers, ready to fight.
      * Current HP rescales proportionally - toggling never free-heals.
      * 3s cooldown. Burst + sound + pose on switch, no constant aura.
      */
     public static void toggleMode(ServerPlayer player) {
         OmniCapability.get(player).ifPresent(data -> {
-            if (!data.isAwakened()) {
+            // Battle/Normal works even with no power learned yet
+            // (HP mode + healing); attacks simply don't exist.
+            long now = player.level().getGameTime();
+            if (now < data.modeCooldownEnd) return;
+            if (!data.battleMode && now < data.wardenWeaknessEnd) {
                 player.displayClientMessage(Component.literal(
-                        "Awaken a power first (survive at 3 hearts)")
+                        "🦇 Weakness! Battle Mode locked for "
+                        + OmniData.formatCooldown(data.wardenWeaknessEnd - now))
                         .withStyle(ChatFormatting.RED), true);
                 return;
             }
-            long now = player.level().getGameTime();
-            if (now < data.modeCooldownEnd) return;
             data.modeCooldownEnd = now + OmniData.MODE_COOLDOWN_TICKS;
             float pct = player.getMaxHealth() > 0
                     ? player.getHealth() / player.getMaxHealth() : 1f;
             data.battleMode = !data.battleMode;
+            com.omni.power.WardenForm.onModeToggle(player, data, data.battleMode);
             applyHealthBonus(player, data);
             player.setHealth(Math.max(1f, player.getMaxHealth() * pct));
             Power power = Powers.byId(data.powerId);
@@ -411,7 +565,7 @@ public final class OmniLogic {
                     0.8f, data.battleMode ? 1.5f : 0.9f);
             player.displayClientMessage(Component.literal(data.battleMode
                     ? "⚔ BATTLE MODE - full HP, powers ready!"
-                    : "🕊 NORMAL MODE - basic HP, heal + movement only")
+                    : "🕊 NORMAL MODE - normal hearts, heal + movement only")
                     .withStyle(data.battleMode
                             ? ChatFormatting.RED : ChatFormatting.GREEN,
                             ChatFormatting.BOLD), true);

@@ -1,16 +1,17 @@
 # Omni roadmap
 
-Goal: grow the MVP into a full "awaken a superpower, master it, become
-a legend" experience. Phases are ordered so each one builds on the
+Goal: grow the MVP into a full "awaken a Main Power by surviving
+near death, master it, become a legend" experience. Phases are ordered so each one builds on the
 last and stays playable. Sizes are rough (S = an evening, M = a few
 sessions, L = a project).
 
 ## Phase 0 — MVP (done)
 
-- Awakening at ≤3 hearts, random power, 4 powers × 5 abilities
-- Stamina, mastery to 100 (unlock 0/15/35/60/85, passive skill tree,
+- (Historical) scrolls/G switch - replaced: ONE permanent Main
+  Power via rare cause-based Awakening (v2.8.0, silent failure)
+- Stamina, mastery to 100 (unlock 0/15/35/60/85, passives,
   capstone, visual tiers), character levels, stat points
-- Catalyst reroll, HUD, K screen, `/omni` commands
+- Catalyst scroll ingredient, HUD, K screen, `/omni` commands
 - AI-handoff docs: AGENTS.md, POWER_TEMPLATE.md, TESTING.md
 
 ## Phase 1 — More powers + 5 abilities each (M)
@@ -19,14 +20,12 @@ sessions, L = a project).
   sound, blood, light...). Each is one class — see POWER_TEMPLATE.
 - DONE in 1.5.0: 5 abilities per power + passive skill-tree nodes
   (M10/25/40/55/70/90) + M100 capstone + skill-tree screen.
-- Rarity tiers for awakening (common/rare/legendary weights in
-  `Powers.random()`), shown in awakening message colour.
+- ~~Scroll rarity tiers~~ (scrolls legacy since v2.8.0).
 
 ## Phase 2 — Config + admin tools (S–M)
 
-- Forge config (`ModConfigSpec`): awakening HP threshold, stamina
-  base/regen, XP rates, enable/disable individual powers, rarity
-  weights. Read config in `OmniLogic`/`OmniData` derived values.
+- Forge config (`ModConfigSpec`): awakening chances/cooldown, stamina
+  base/regen, XP rates, enable/disable individual powers. Read config in `OmniLogic`/`OmniData` derived values.
 - Admin menu: op-only screen (or richer `/omni` subcommands:
   `give <player> <power>`, `points <player> <n>`, `info <player>`).
   Commands first — cheaper than a GUI and scriptable.
@@ -87,13 +86,19 @@ sessions, L = a project).
 
 ## Phase 8 — Polish & release (M)
 
-- Sounds/particles pass per ability; awakening cutscene feel
+- Sounds/particles pass per ability; scroll-learn cutscene feel
   (slow-mo is hard — use FOV kick + particles + sound instead).
 - Advancements for awakening/mastery/boss kills (datapack JSON).
-- JEI/REI compat for Catalyst recipe (optional dependency).
+- JEI/REI compat (optional dependency).
 - Balance pass with config values; multiplayer test with 2+ clients.
 - Publish: Modrinth/CurseForge page, screenshots, changelog.
   Bump `mod_version` in gradle.properties per release.
+
+## Idea (not final): single-move scrolls
+
+- Owner idea, NOT decided/built: future scrolls that teach one
+  extra move (not a whole power), fitting the Main Power design.
+  Do not build until the owner confirms the design.
 
 ## Notes for whoever implements a phase
 
@@ -103,3 +108,14 @@ sessions, L = a project).
 - New packets → register in `ModNetwork`, bump protocol version if
   packet shapes change.
 - Test each phase with docs/TESTING.md before calling it done.
+
+## Wood DONE v3.0.0 (2026-12-23) + logical ult destruction audit
+- Frost DONE v2.9.0: Frost Shard, Ice Dash, Glacial Prison, Ice Spikes, Absolute Zero (ult destroys blocks). Awaken: freezing/powder snow/stray. Storm recoloured electric blue + small purple accents.
+- Wood (ex-Thornweaver): Wood Whip, Root Trap, Poison Bloom, Wood Wall, Giant Tree (ult destroys blocks). Awaken: poison near-death. Reference: docs/references/wood-concept.webp — user: keep exactly same look as close as possible.
+- Wood passive: slow healing when near a tree / inside a forest (throttled biome+log check). NO green particle swarm — owner 2026-12-23: "no green partical swarmp its leggi"; healing is silent, hearts only.
+- Frost/Wood attacks use real models/blocks (ice crystal, ice trail/prison/spikes; vine arm, root models, flower, log wall, growing tree), not particles only — owner asked what attacks will use and approved the concept look.
+- Stormborn display name -> Storm. Frostborn -> Frost.
+- Every move gets a different casting animation pose.
+- All ults destroy blocks (protected: bedrock/obsidian/containers/portals/spawners).
+
+- v3.0.0 DONE: Wood power + Frost ult logical destruction fix + all-7-ult audit (see README table). Next: owner approval / push+release decision. Graviton/Bloodreaver/Solaris/Chronos remain unchosen suggestions only.

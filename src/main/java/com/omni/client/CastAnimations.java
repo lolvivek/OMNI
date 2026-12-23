@@ -41,7 +41,7 @@ import java.util.Map;
  */
 public final class CastAnimations {
 
-    private record State(CastType type, long startTick) {}
+    private record State(CastType type, long startTick, float amp) {}
 
     private static final Map<Integer, State> ACTIVE = new HashMap<>();
 
@@ -49,13 +49,36 @@ public final class CastAnimations {
 
     /** Called from CastAnimPacket on the client thread. */
     public static void start(int entityId, CastType type) {
+        start(entityId, type, "");
+    }
+
+    public static void start(int entityId, CastType type, String label) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
-        ACTIVE.put(entityId, new State(type, mc.level.getGameTime()));
+        // Per-move variation (v2.8.0): same pose family, but each
+        // move's amplitude differs a little (0.92x-1.10x by name),
+        // so no two moves animate identically.
+        float amp = label == null || label.isEmpty() ? 1f
+                : 0.92f + (Math.abs(label.hashCode()) % 19) / 100f;
+        ACTIVE.put(entityId, new State(type, mc.level.getGameTime(), amp));
+        // Punch: also trigger the vanilla swing on the caster's
+        // client - guaranteed first-person fist motion.
+        if ((type == CastType.PUNCH || type == CastType.POINT
+                || type == CastType.SLAM) && mc.player != null
+                && mc.player.getId() == entityId) {
+            mc.player.swing(InteractionHand.MAIN_HAND);
+        }
+    }
+
+    /** Active cast type for a player, or null (WardenLayer punch). */
+    public static CastType activeType(Player player, float partialTick) {
+        State state = ACTIVE.get(player.getId());
+        if (state == null) return null;
+        return poseFor(player, partialTick) != null ? state.type() : null;
     }
 
     /** Current pose for a player, or null if not casting / finished. */
-    static CastPose.Pose poseFor(Player player, float partialTick) {
+    public static CastPose.Pose poseFor(Player player, float partialTick) {
         State state = ACTIVE.get(player.getId());
         if (state == null) return null;
         Minecraft mc = Minecraft.getInstance();
@@ -66,7 +89,14 @@ public final class CastAnimations {
             return null;
         }
         if (!canPose(player)) return null;
-        return CastPose.at(state.type(), age);
+        CastPose.Pose pose = CastPose.at(state.type(), age);
+        float a = state.amp();
+        if (a != 1f) {
+            pose = new CastPose.Pose(pose.rightX() * a, pose.rightZ() * a,
+                    pose.leftX() * a, pose.leftZ() * a,
+                    pose.leftArmUsed(), pose.blend());
+        }
+        return pose;
     }
 
     /** Don't fight vanilla poses that own the arms/body. */
@@ -114,11 +144,32 @@ public final class CastAnimations {
      * on the hand render; cancelled cleanly when the anim ends.
      */
     public static void onRenderHand(RenderHandEvent event) {
+        // Warden form: no human hand - you are blind anyway.
+        if (WardenClient.localInForm()) {
+            event.setCanceled(true);
+            return;
+        }
         if (event.getHand() != InteractionHand.MAIN_HAND) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.getCameraType().isFirstPerson() == false) return;
         CastPose.Pose pose = poseFor(mc.player, event.getPartialTick());
         if (pose == null) return;
+        // PUNCH first person: fist pulls back, then SLAMS forward
+        // toward the crosshair (extension from the pose curve).
+        if (activeType(mc.player, event.getPartialTick()) == CastType.PUNCH) {
+            float ext = Math.max(0f, Math.min(1f, -pose.rightX() / 1.62f))
+                    * pose.blend();
+            float pull = Math.max(0f, Math.min(1f, pose.rightX() / 0.95f))
+                    * pose.blend();
+            PoseStack stack = event.getPoseStack();
+            // Big, unmistakable fist thrust toward the crosshair.
+            stack.translate(-0.40f * ext + 0.12f * pull,
+                    0.24f * ext - 0.08f * pull,
+                    -0.90f * ext + 0.22f * pull);
+            stack.mulPose(Axis.XP.rotationDegrees(-85f * ext + 20f * pull));
+            stack.mulPose(Axis.ZP.rotationDegrees(16f * ext));
+            return;
+        }
         // How "raised" the casting hand is right now: 0 down, 1 up.
         float raised = Math.min(1f, Math.abs(pose.rightX()) / 2.6f) * pose.blend();
         if (raised <= 0.01f) return;

@@ -1,7 +1,7 @@
 # Power template — copy, paste, rename, register
 
 A new power is **one class + one registration line**. Everything else
-(awakening pool, Catalyst reroll, HUD, K screen, `/omni set`, mastery)
+(scroll item, HUD, K screen, `/omni set`, mastery)
 picks it up automatically.
 
 ## Step 1: create the class
@@ -36,7 +36,7 @@ public class FrostbitePower implements Power {
     // Name players see in chat, HUD and the K screen.
     @Override public String displayName() { return "Frostbite"; }
 
-    // One flavour line shown when the power awakens.
+    // One flavour line shown when learned from a scroll.
     @Override public String description() { return "Winter follows your footsteps."; }
 
     // Colour (0xRRGGBB) used for the stamina bar and chat text.
@@ -120,7 +120,7 @@ public class FrostbitePower implements Power {
 |---|---|
 | `id()` | Permanent save-data key. Unique per power. |
 | `displayName()` | Player-facing name. Can change anytime. |
-| `description()` | Flavour line on awakening + K screen. |
+| `description()` | Flavour line on scroll learn + K screen. |
 | `color()` | `0xRRGGBB` for stamina bar / chat. |
 | `abilities()` | List in slot order. Slot = index. Player cycles with V, uses with R. |
 
@@ -148,7 +148,7 @@ Useful vanilla building blocks inside actions:
 `player.addEffect(new MobEffectInstance(MobEffects.X, ticks, amplifier))`,
 `player.setDeltaMovement(...)` + `player.hurtMarked = true` (dash/knockback),
 `player.teleportTo(x, y, z)`, `target.setSecondsOnFire(s)`,
-`EntityType.LIGHTNING_BOLT.create(player.level())` (see Stormborn).
+`EntityType.LIGHTNING_BOLT.create(player.level())` (see Storm).
 
 ## Step 2: register it (one line)
 
@@ -193,12 +193,8 @@ ults get `Fx.charge(...)` anticipation + `Fx.flash` + linger, counts
 scaled with `Fx.n(base, Fx.tier(mastery))`. For full control use
 `Fx.emit(...)` with an `EmitterPacket` shape.
 
-## Branching tree (v2.0.0)
+## Moves (v2.1.0 - no skill tree)
 
-Give your power 8 abilities: 2 COMMON basics (M0/M15, no branch
-argument), then Branch A and Branch B (M35/M60/M85 each, pass
-`Branch.A` / `Branch.B` after the cast type). Override
-`branchAName()/branchBName()` + descriptions. At mastery 35 the
-player clicks a branch in the K tree and chooses FOREVER; the
-other branch locks. Icons: `ability/<id>_0..7.png` in list order.
-Powers with only COMMON abilities still work (no fork).
+Give your power 5 abilities unlocking at mastery 0/15/35/60/85
+(ult last). No branching, no choices - moves simply unlock by
+mastery. Icons: `ability/<id>_0..4.png` in list order.

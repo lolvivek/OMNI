@@ -1,7 +1,6 @@
 package com.omni.power.impl;
 
 import com.omni.power.Ability;
-import com.omni.power.Branch;
 import com.omni.power.CastType;
 import com.omni.power.AbilityUtil;
 import com.omni.power.Fx;
@@ -29,13 +28,9 @@ public class StonefistPower implements Power {
     }
     @Override public String passiveName() { return "Mountain Body"; }
     @Override public String passiveDescription() {
-        return "Huge knockback resistance. You do not move.";
+        return "Huge knockback resistance. Sneak+jump earth travel: aim down = pit in, aim forward = tunnel, aim up-forward = stairs out. Natural earth only, blocks come back (crafted + ores never sink).";
     }
     @Override public String capstoneTitle() { return "World Breaker"; }
-    @Override public String branchAName() { return "Earthbender"; }
-    @Override public String branchBName() { return "Titan"; }
-    @Override public String branchADescription() { return "Earth walls, boulders and meteor fist."; }
-    @Override public String branchBDescription() { return "Titan grip, ground shatter, world-breaking slam."; }
 
     /** Chunks of dirt/stone, used for cracks and debris. Built on demand
      *  (not static fields) so class loading never touches the particle
@@ -56,13 +51,13 @@ public class StonefistPower implements Power {
             // Slot 0 - mastery 0. Massive slam: flash, wide crack spokes,
             // debris fountain, triple dust shockwaves, lingering dust
             // ring, big screen shake.
-            new Ability("Seismic Slam", 20f, 0, "Slam the ground, damaging everything nearby.", CastType.RAISE, (player, scale, mastery) -> {
+            new Ability("Seismic Slam", 20f, 0, "Slam the ground, damaging everything nearby.", CastType.SLAM, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 center = player.position();
                 double radius = 5.5 * Fx.sizeMul(tier);
                 for (LivingEntity e : AbilityUtil.nearby(player, center, radius)) {
-                    AbilityUtil.hurt(player, e, 8f * scale);
+                    AbilityUtil.hurt(player, e, 5.5f * scale);
                     Vec3 push = e.position().subtract(center).normalize().scale(1.7);
                     e.setDeltaMovement(push.x, 0.85, push.z);
                     e.hurtMarked = true;
@@ -143,7 +138,7 @@ public class StonefistPower implements Power {
             // Slot 2 - mastery 35. Raise a temporary stone wall that
             // crumbles away after a few seconds. Only fills air, and
             // only removes blocks it placed (no griefing).
-            new Ability("Earth Wall", 26f, 35, "Raise a temporary stone wall in front of you.", CastType.CHARGE, Branch.A, false, (player, scale, mastery) -> {
+            new Ability("Earth Wall", 26f, 35, "Raise a temporary stone wall in front of you.", CastType.PUSH, false, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 look = player.getLookAngle();
@@ -186,55 +181,12 @@ public class StonefistPower implements Power {
             // Slot 3 - mastery 60. Charge-up (rock gathers), then a
             // huge boulder with dust spiral; impact = debris explosion,
             // crack spokes, dust rings, shake for everyone nearby.
-            new Ability("Boulder Throw", 35f, 60, "Hurl a crushing boulder at your target.", CastType.CHARGE, Branch.A, (player, scale, mastery) -> {
-                if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
-                Fx.charge(player, stoneBits(), Fx.dust(0xB08968, 1.9f),
-                        8, 3.0 * Fx.sizeMul(tier));
-                AbilityUtil.sound(player, SoundEvents.GRAVEL_BREAK, 1.0f, 0.6f);
-                Fx.schedule(level, 8, () -> {
-                    if (!player.isAlive()) return;
-                    AbilityUtil.sound(player, SoundEvents.STONE_BREAK, 1.1f, 0.7f);
-                    Fx.flash(level, player.getEyePosition()
-                            .add(player.getLookAngle().scale(0.7)), 0xB08968, tier);
-                    Fx.burst(level, stoneBits(), player.getEyePosition(),
-                            Fx.n(26, tier), 0.4, 0.08);
-                    Fx.projectile(player, stoneBits(), ParticleTypes.CLOUD,
-                            Fx.dust(0x8A5A3B, 1.9f), 1.7, 30,
-                            Fx.n(24, tier), (pos, hit) -> {
-                        Fx.flash(level, pos, 0xB08968, tier);
-                        Fx.burst(level, stoneBits(), pos, Fx.n(105, tier), 0.9, 0.26);
-                        Fx.burst(level, dirtBits(), pos, Fx.n(65, tier), 0.8, 0.22);
-                        Fx.burst(level, cobbleBits(), pos, Fx.n(45, tier), 0.75, 0.19);
-                        Fx.burst(level, ParticleTypes.CLOUD, pos, Fx.n(55, tier), 1.0, 0.13);
-                        Fx.burst(level, ParticleTypes.EXPLOSION, pos, Fx.n(4, tier), 0.8, 0.0);
-                        double r = 3.4 * Fx.sizeMul(tier);
-                        Fx.expandingRing(level, ParticleTypes.CLOUD,
-                                pos.add(0, -0.3, 0), 0.4, r, 8, 1);
-                        Fx.schedule(level, 3, () -> Fx.expandingRing(level,
-                                Fx.dust(0xB08968, 2.0f), pos.add(0, 0.4, 0),
-                                0.4, r * 0.8, 7, 1));
-                        Fx.spokes(level, dirtBits(), pos.add(0, -0.5, 0), r * 1.1, 10);
-                        Fx.spokes(level, stoneBits(), pos.add(0, -0.3, 0), r * 0.8, 8);
-                        Fx.lingerRing(level, ParticleTypes.CLOUD,
-                                pos.add(0, -0.2, 0), r * 0.85, 60);
-                        Fx.afterglow(level, dirtBits(), pos.add(0, -0.4, 0),
-                                2.4, 55, Fx.n(4, tier));
-                        Fx.shakeNearby(level, pos, 15, 1.5f, 4f, 14);
-                        Fx.soundAt(level, pos, SoundEvents.ANVIL_LAND, 1.1f, 0.75f);
-                        Fx.soundAt(level, pos, SoundEvents.STONE_BREAK, 1.2f, 0.65f);
-                        Fx.soundAt(level, pos, SoundEvents.GENERIC_EXPLODE, 0.6f, 1.3f);
-                        if (hit instanceof LivingEntity target) {
-                            AbilityUtil.hurt(player, target, 14f * scale);
-                            target.addEffect(new MobEffectInstance(
-                                    MobEffects.MOVEMENT_SLOWDOWN, 100, 2));
-                        }
-                    });
-                });
-            }),
+            new Ability("Boulder Throw", 35f, 60, "Aim at a block: rip it out, {cast} again to throw it. Sneak+{cast} = 2x2 chunk!", CastType.PULL,
+                    (player, scale, mastery) -> com.omni.power.BoulderThrow.cast(
+                            player, scale, mastery)),
             // Slot 4 - mastery 85. ULT: leap skyward, then crash down
             // like a meteor. Huge AoE, debris fountain, massive shake.
-            new Ability("Meteor Fist", 50f, 85, "Leap up and crash down like a meteor.", CastType.CHARGE, Branch.A, (player, scale, mastery) -> {
+            new Ability("Meteor Fist", 50f, 85, "Leap up and crash down like a meteor. Ult: destroys blocks.", CastType.SLAM, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 look = player.getLookAngle();
@@ -265,11 +217,16 @@ public class StonefistPower implements Power {
                         double radius = 7.5 * Fx.sizeMul(tier)
                                 * (mastery >= 100 ? 1.25 : 1.0);
                         for (LivingEntity e : AbilityUtil.nearby(player, center, radius)) {
-                            AbilityUtil.hurt(player, e, 16f * scale);
+                            AbilityUtil.hurt(player, e, 9f * scale);
                             Vec3 push = e.position().subtract(center).normalize().scale(2.0);
                             e.setDeltaMovement(push.x, 1.0, push.z);
                             e.hurtMarked = true;
                         }
+                        // LOGICAL destruction: you crash INTO the
+                        // ground here, so a wide shallow impact
+                        // crater at the landing point is correct.
+                        com.omni.power.UltDestruction.destroyEllipsoid(level,
+                                center.add(0, 0.2, 0), 4.5, 1.9, 0xB08968, true);
                         Fx.flash(level, center.add(0, 0.8, 0), 0xB08968, tier);
                         Fx.burst(level, ParticleTypes.EXPLOSION, center.add(0, 0.8, 0),
                                 Fx.n(7, tier), 1.6, 0.0);
@@ -302,71 +259,6 @@ public class StonefistPower implements Power {
                         Fx.schedule(level, 4, () -> AbilityUtil.sound(player,
                                 SoundEvents.STONE_BREAK, 1.2f, 0.55f));
                     });
-                });
-            }),
-            // ---- Branch B (Titan): M35 / M60 / M85 ult ----
-            new Ability("Titan Grip", 32f, 35, "Drag enemies to you and slam them down.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
-                int tier = Fx.tier(mastery);
-                if (!(player.level() instanceof ServerLevel level)) return;
-                AbilityUtil.sound(player, SoundEvents.GRAVEL_BREAK, 1.0f, 0.6f);
-                Vec3 front = player.position().add(player.getLookAngle().scale(2.5));
-                for (LivingEntity e : AbilityUtil.nearby(player, player.position(), 9)) {
-                    Vec3 pull = front.subtract(e.position()).normalize().scale(1.1);
-                    e.setDeltaMovement(pull.x, 0.55, pull.z);
-                    e.hurtMarked = true;
-                }
-                Fx.schedule(level, 8, () -> {
-                    Fx.burst(level, stoneBits(), front.add(0, 0.5, 0), Fx.n(90, tier), 1.2, 0.15);
-                    Fx.expandingRing(level, Fx.dust(0xB08968, 1.8f), front.add(0, 0.3, 0), 0.4, 4.5, 7, 1);
-                    Fx.shake(player, 0.9f, 3f, 9);
-                    AbilityUtil.sound(player, SoundEvents.ANVIL_LAND, 0.9f, 0.6f);
-                    for (LivingEntity e : AbilityUtil.nearby(player, front, 4.5)) {
-                        AbilityUtil.hurt(player, e, 12f * scale);
-                    }
-                });
-            }),
-            new Ability("Ground Shatter", 42f, 60, "A line of stone spikes erupts in front of you.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
-                int tier = Fx.tier(mastery);
-                if (!(player.level() instanceof ServerLevel level)) return;
-                AbilityUtil.sound(player, SoundEvents.GRAVEL_BREAK, 1.0f, 0.5f);
-                Vec3 start = player.position();
-                Vec3 look = player.getLookAngle();
-                Vec3 flat = new Vec3(look.x, 0, look.z).normalize();
-                Fx.repeat(level, 2, 8, step -> {
-                    Vec3 at = start.add(flat.scale(2 + step * 1.6));
-                    Fx.burst(level, stoneBits(), at.add(0, 0.6, 0), Fx.n(45, tier), 0.7, 0.18);
-                    Fx.spokes(level, Fx.dust(0xB08968, 1.6f), at.add(0, 0.3, 0), 1.8, 6);
-                    for (LivingEntity e : AbilityUtil.nearby(player, at, 2.4)) {
-                        AbilityUtil.hurt(player, e, 8f * scale);
-                        e.setDeltaMovement(e.getDeltaMovement().add(0, 0.5, 0));
-                        e.hurtMarked = true;
-                    }
-                });
-            }),
-            new Ability("World Breaker Slam", 58f, 85, "ULT: leap sky-high and crash down like a falling mountain.", CastType.CHARGE, Branch.B, (player, scale, mastery) -> {
-                int tier = Fx.tier(mastery);
-                if (!(player.level() instanceof ServerLevel level)) return;
-                Fx.charge(player, stoneBits(), Fx.dust(0xB08968, 1.9f), 8, 3.4 * Fx.sizeMul(tier));
-                AbilityUtil.sound(player, SoundEvents.GRAVEL_BREAK, 1.0f, 0.5f);
-                Fx.schedule(level, 8, () -> {
-                    player.setDeltaMovement(0, 1.5, 0);
-                    player.hurtMarked = true;
-                });
-                Fx.schedule(level, 26, () -> {
-                    player.setDeltaMovement(0, -2.2, 0);
-                    player.hurtMarked = true;
-                });
-                Fx.schedule(level, 34, () -> {
-                    Vec3 at = player.position();
-                    Fx.flash(level, at.add(0, 0.8, 0), 0xB08968, tier);
-                    Fx.burst(level, stoneBits(), at.add(0, 0.6, 0), Fx.n(220, tier), 2.4, 0.3);
-                    Fx.expandingRing(level, Fx.dust(0xB08968, 2.0f), at.add(0, 0.3, 0), 0.5, 11.0, 11, 1);
-                    Fx.spokes(level, Fx.dust(0xB08968, 1.8f), at.add(0, 0.3, 0), 9.0, 12);
-                    Fx.shake(player, 1.8f, 8f, 16);
-                    AbilityUtil.sound(player, SoundEvents.GENERIC_EXPLODE, 1.0f, 0.6f);
-                    for (LivingEntity e : AbilityUtil.nearby(player, at, 11)) {
-                        AbilityUtil.hurt(player, e, 20f * scale);
-                    }
                 });
             })
         );

@@ -1,0 +1,114 @@
+package com.omni.power;
+
+/**
+ * Rare cause-based Awakening (v2.8.0) - how a Main Power is
+ * gained. Owner's design: "make awakening to gain main power
+ * but not at first try it needs to be rare" + "no msg if fails"
+ * + "cause decides power".
+ *
+ * Rules:
+ *  - Player has NO Main Power and a damage event drops them to
+ *    <= 4 HP (2 hearts), crossing the threshold from above.
+ *  - One roll. Chance grows with every FAILED attempt (pity):
+ *      attempt:  1    2    3    4    5    6    7    8+
+ *      chance:   3%   6%   10%  15%  22%  30%  40%  50% (cap)
+ *    Rare at first, never impossible forever.
+ *  - FAIL = TOTAL SILENCE. No message, no sound, no particles,
+ *    no packet. The player never learns a roll happened.
+ *  - 10 minute cooldown between rolls, and the player must heal
+ *    back above 6 HP before the next crossing can roll
+ *    (anti-farm: no cliff-jumping loop).
+ *  - The CAUSE of the near-death damage decides the power
+ *    (see Cause + docs/BALANCE.md mapping table).
+ *
+ * This class is pure maths/mapping (no Minecraft imports) so
+ * unit tests can pin every number. The event glue that reads
+ * a DamageSource and turns it into a Cause lives in ModEvents;
+ * the success fanfare lives in OmniLogic.awaken().
+ */
+public final class Awakening {
+    private Awakening() {}
+
+    /** HP at/below which a crossing rolls (2 hearts). */
+    public static final float THRESHOLD_HP = 4.0f;
+    /** Must heal above this before another crossing can roll. */
+    public static final float REARM_HP = 6.0f;
+    /** Cooldown between rolls: 10 minutes. */
+    public static final long COOLDOWN_TICKS = 10L * 60L * 20L;
+
+    /** Pity table: index = failed attempts so far. */
+    private static final double[] CHANCES = {
+            0.03, 0.06, 0.10, 0.15, 0.22, 0.30, 0.40, 0.50
+    };
+
+    /** Chance the NEXT roll succeeds, given past failures. */
+    public static double chanceForAttempt(int failedAttempts) {
+        int i = Math.max(0, Math.min(CHANCES.length - 1, failedAttempts));
+        return CHANCES[i];
+    }
+
+    /**
+     * Should this damage event roll for awakening?
+     * Pure predicate so tests pin the anti-farm rules:
+     * no power yet, armed (healed above REARM since last roll),
+     * cooldown over, and HP CROSSES the threshold from above
+     * (staying below it never re-rolls).
+     */
+    public static boolean shouldRoll(boolean hasPower, boolean armed,
+                                     long now, long cooldownEnd,
+                                     float healthBefore, float healthAfter) {
+        if (hasPower || !armed) return false;
+        if (now < cooldownEnd) return false;
+        return healthBefore > THRESHOLD_HP && healthAfter <= THRESHOLD_HP;
+    }
+
+    /** Re-arm once healed back above REARM_HP. */
+    public static boolean shouldRearm(boolean armed, float health) {
+        return !armed && health > REARM_HP;
+    }
+
+    /** What nearly killed you. Mapped from the damage source. */
+    public enum Cause {
+        FIRE,           // fire/lava/burning/magma/blaze/ghast
+        LIGHTNING,      // lightning bolt damage
+        PHANTOM,        // phantom (night sky hunter)
+        STORM_CONTEXT,  // generic danger high up in a thunderstorm
+        FALL,           // fall damage
+        VOID,           // void / out of world
+        ENDER,          // enderman/endermite/shulker
+        EXPLOSION,      // creeper/TNT/bed explosion
+        CRUSH,          // anvil/falling block/stalactite/in-wall
+        GOLEM,          // iron golem / ravager (raw earth strength)
+        WARDEN,         // warden / sonic boom
+        DEEP_DARK,      // near-death in the deep dark / darkness
+        SHADOW,         // wither / magic
+        DROWN,          // drowning (storm/water)
+        FREEZE,         // freezing / powder snow / stray
+        POISON,         // poison effect / witch poison
+        GENERIC         // anything else (zombie, skeleton, ...)
+    }
+
+    /**
+     * Cause -> Main Power id. GENERIC is weighted random among
+     * the 6 starter powers (never Warden - that one must be
+     * earned in the dark); {@code roll} is 0..1 for that pick.
+     */
+    public static String powerForCause(Cause cause, double roll) {
+        return switch (cause) {
+            case FIRE -> "emberheart";
+            case LIGHTNING, PHANTOM, STORM_CONTEXT, DROWN -> "stormborn";
+            case FALL, VOID, ENDER, SHADOW -> "voidwalker";
+            case EXPLOSION, CRUSH, GOLEM -> "stonefist";
+            case WARDEN, DEEP_DARK -> "warden";
+            case FREEZE -> "frost";
+            case POISON -> "wood";
+            case GENERIC -> {
+                String[] starters = {"emberheart", "stormborn",
+                        "voidwalker", "stonefist", "frost", "wood"};
+                int i = (int) (Math.max(0.0, Math.min(0.999999, roll))
+                        * starters.length);
+                yield starters[i];
+            }
+        };
+    }
+}

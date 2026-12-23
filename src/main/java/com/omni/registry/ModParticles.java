@@ -36,6 +36,10 @@ public final class ModParticles {
     /** Four-point sparkle — flashes, capstone/aura accents. */
     public static final RegistryObject<ParticleType<OmniParticleOptions>> STAR =
             reg("star");
+    /** Pixel-art flame sprite (v2.5.0, 4 flicker frames, full colour
+     *  - NOT tinted). All Emberheart fire uses this. */
+    public static final RegistryObject<ParticleType<OmniParticleOptions>> FLAME =
+            reg("flame");
 
     private static RegistryObject<ParticleType<OmniParticleOptions>> reg(String name) {
         return TYPES.register(name, () -> new ParticleType<OmniParticleOptions>(
@@ -48,7 +52,7 @@ public final class ModParticles {
 
     /** Sprite ids used in EmitterPacket (keep order stable). */
     public static final int S_GLOW = 0, S_SPARK = 1, S_SHARD = 2,
-            S_RING = 3, S_SMOKE = 4, S_STAR = 5;
+            S_RING = 3, S_SMOKE = 4, S_STAR = 5, S_FLAME = 6;
 
     @SuppressWarnings("unchecked")
     public static ParticleType<OmniParticleOptions> byId(int id) {
@@ -58,6 +62,7 @@ public final class ModParticles {
             case S_RING -> RING.get();
             case S_SMOKE -> SMOKE.get();
             case S_STAR -> STAR.get();
+            case S_FLAME -> FLAME.get();
             default -> GLOW.get();
         };
     }

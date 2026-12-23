@@ -4,6 +4,9 @@ import com.omni.power.impl.EmberheartPower;
 import com.omni.power.impl.StonefistPower;
 import com.omni.power.impl.StormbornPower;
 import com.omni.power.impl.VoidwalkerPower;
+import com.omni.power.impl.WardenPower;
+import com.omni.power.impl.FrostPower;
+import com.omni.power.impl.WoodPower;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -23,6 +26,9 @@ public final class Powers {
         register(new StormbornPower());
         register(new VoidwalkerPower());
         register(new StonefistPower());
+        register(new WardenPower());
+        register(new FrostPower());
+        register(new WoodPower());
         // register(new MyCustomPower());   // <-- your powers go here
     }
 
@@ -44,7 +50,7 @@ public final class Powers {
         return ALL.get(ThreadLocalRandom.current().nextInt(ALL.size()));
     }
 
-    /** Random power different from the current one (for the Catalyst). */
+    /** Random power different from the current one (utility). */
     public static Power randomOther(String currentId) {
         if (ALL.size() <= 1) return ALL.get(0);
         Power p;

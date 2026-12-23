@@ -2,7 +2,6 @@ package com.omni.client;
 
 import net.minecraftforge.client.event.ViewportEvent;
 
-import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Client-only camera juice: screen shake + FOV kick, triggered by
@@ -40,11 +39,16 @@ public final class ClientFx {
     public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
         float env = envelope();
         if (env <= 0f) return;
-        ThreadLocalRandom r = ThreadLocalRandom.current();
+        // Smooth sine-noise shake (v2.5.0): per-frame random offsets
+        // read as jitter/stutter; layered sines shake without it.
+        double t = System.currentTimeMillis() / 1000.0;
         float amp = shakeIntensity * env;
-        event.setYaw(event.getYaw() + (r.nextFloat() * 2f - 1f) * amp);
-        event.setPitch(event.getPitch() + (r.nextFloat() * 2f - 1f) * amp);
-        event.setRoll(event.getRoll() + (r.nextFloat() * 2f - 1f) * amp * 0.7f);
+        event.setYaw(event.getYaw() + (float) (Math.sin(t * 61) * 0.6
+                + Math.sin(t * 97 + 1.7) * 0.4) * amp);
+        event.setPitch(event.getPitch() + (float) (Math.sin(t * 73 + 0.6) * 0.6
+                + Math.sin(t * 113) * 0.4) * amp);
+        event.setRoll(event.getRoll() + (float) Math.sin(t * 53 + 2.1)
+                * amp * 0.7f);
     }
 
     public static void onFov(ViewportEvent.ComputeFov event) {

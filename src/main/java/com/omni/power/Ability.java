@@ -4,25 +4,23 @@ import net.minecraft.server.level.ServerPlayer;
 
 /**
  * One usable ability. No cooldowns by design - stamina is the limiter.
+ * Each power has 5 abilities unlocking at mastery 0/15/35/60/85
+ * (v2.1.0 removed the branching skill tree - moves are simply
+ * unlocked by mastery, like v1.5).
  *
  * @param name          shown on the HUD / screen
  * @param staminaCost   stamina drained on use
- * @param unlockMastery mastery level needed (0/15/35/60/85 for the
- *                      starter powers; mastery caps at 100)
+ * @param unlockMastery mastery level needed (0/15/35/60/85)
  * @param description   one line shown when hovering the move on the K
- *                      screen. Optional - the shorter constructors
- *                      below leave it empty.
- * @param castType      body animation while casting (v1.6.0):
- *                      RAISE = small attack, one hand up; BUFF =
- *                      both hands up briefly; CHARGE = big attack,
- *                      both arms raised while power gathers, then a
- *                      thrust release. Optional - shorter
- *                      constructors guess from unlockMastery
- *                      (<= 15 RAISE, above CHARGE).
- * @param branch        skill-tree branch (v2.0.0): COMMON = shared
- *                      basics, A/B = the two fork paths chosen at
- *                      mastery 35 (other branch locked forever).
- *                      Optional - shorter constructors use COMMON.
+ *                      screen. Optional - shorter constructors
+ *                      leave it empty.
+ * @param castType      body animation while casting: RAISE = small
+ *                      attack, one hand up; BUFF = both hands up
+ *                      briefly; CHARGE = big attack, both arms
+ *                      raised while power gathers, then a thrust
+ *                      release. Optional - shorter constructors
+ *                      guess from unlockMastery (<= 15 RAISE,
+ *                      above CHARGE).
  * @param violent       attacking ability? Violent abilities need
  *                      BATTLE MODE (press B). Non-violent moves
  *                      (dash/blink/veil/shield/wall/flight) and
@@ -34,45 +32,27 @@ import net.minecraft.server.level.ServerPlayer;
  *                      {@code Fx.tier(mastery)} to scale the visuals.
  */
 public record Ability(String name, float staminaCost, int unlockMastery,
-                      String description, CastType castType, Branch branch,
+                      String description, CastType castType,
                       boolean violent, Action action) {
 
-    /** Constructor with branch; violent = true (attacking). */
-    public Ability(String name, float staminaCost, int unlockMastery,
-                   String description, CastType castType, Branch branch,
-                   Action action) {
-        this(name, staminaCost, unlockMastery, description, castType,
-                branch, true, action);
-    }
-
-    /** Constructor with violent flag; branch = COMMON. */
-    public Ability(String name, float staminaCost, int unlockMastery,
-                   String description, CastType castType, boolean violent,
-                   Action action) {
-        this(name, staminaCost, unlockMastery, description, castType,
-                Branch.COMMON, violent, action);
-    }
-
-    /** Constructor with cast type; branch = COMMON, violent = true. */
+    /** Constructor with cast type; violent = true. */
     public Ability(String name, float staminaCost, int unlockMastery,
                    String description, CastType castType, Action action) {
         this(name, staminaCost, unlockMastery, description, castType,
-                Branch.COMMON, true, action);
+                true, action);
     }
 
     /** Constructor with description; cast type guessed from unlock. */
     public Ability(String name, float staminaCost, int unlockMastery,
                    String description, Action action) {
         this(name, staminaCost, unlockMastery, description,
-                CastType.defaultForUnlock(unlockMastery), Branch.COMMON,
-                true, action);
+                CastType.defaultForUnlock(unlockMastery), true, action);
     }
 
     /** Backwards-compatible constructor without a description. */
     public Ability(String name, float staminaCost, int unlockMastery, Action action) {
         this(name, staminaCost, unlockMastery, "",
-                CastType.defaultForUnlock(unlockMastery), Branch.COMMON,
-                true, action);
+                CastType.defaultForUnlock(unlockMastery), true, action);
     }
 
     @FunctionalInterface

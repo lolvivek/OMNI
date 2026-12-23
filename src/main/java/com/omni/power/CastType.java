@@ -14,6 +14,10 @@ package com.omni.power;
  *       intensity ramp), then a forward thrust release. ~20 ticks,
  *       release starts at tick 9 to line up with the 7-8 tick
  *       gather FX the big abilities use.</li>
+ *   <li>{@link #PUNCH} - a real punch (v2.3.0, Warden Super Punch):
+ *       right arm pulls BACK (windup), slams straight FORWARD
+ *       (extension, hit lands ~tick 5), holds, recovers. Left arm
+ *       counter-pulls. ~18 ticks.</li>
  * </ul>
  *
  * If you don't set a cast type, Omni guesses from the unlock
@@ -24,7 +28,18 @@ package com.omni.power;
 public enum CastType {
     RAISE(10),
     BUFF(12),
-    CHARGE(20);
+    CHARGE(20),
+    PUNCH(18),
+    // v2.8.0 per-move poses (appended: ordinals stay compatible)
+    POINT(12),   // one arm shoots/points at target
+    PUSH(16),    // both hands thrust forward
+    SLAM(18),    // arms overhead, slam down (ground slam)
+    SPREAD(22),  // ult: arms spread wide, power explodes out
+    PULL(18),    // reach out, yank back (grab/rip/drag)
+    SPIN(14),    // dash: arms swept back like wings
+    SKY(20),     // one arm to the sky, call it down
+    ROAR(20),    // arms back, chest out, head-back roar
+    GROW(24);    // v3.0 Wood ult: arms low, rise like a growing tree
 
     /** Total animation length in ticks (20 ticks = 1 second). */
     public final int durationTicks;

@@ -51,6 +51,8 @@ public class OmniParticle extends TextureSheetParticle {
 
     private final OmniParticleOptions o;
     private final boolean additive;
+    private final boolean flame;
+    private final SpriteSet sprites;
     private final float peakSize, peakAlpha;
     private final float r0, g0, b0, r1, g1, b1;
 
@@ -76,9 +78,16 @@ public class OmniParticle extends TextureSheetParticle {
         g1 = ((o.colorEnd >> 8) & 255) / 255f;
         b1 = (o.colorEnd & 255) / 255f;
         setColor(r0, g0, b0);
+        this.sprites = sprites;
+        this.flame = o.type == ModParticles.FLAME.get();
         pickSprite(sprites);
+        if (flame) {
+            // Pixel flames stay upright (tiny wobble, no spinning).
+            this.roll = (random.nextFloat() - 0.5f) * 0.5f;
+            this.oRoll = roll;
+        }
         additive = o.type != ModParticles.SMOKE.get()
-                && o.type != ModParticles.SHARD.get();
+                && o.type != ModParticles.SHARD.get() && !flame;
         activeCount++;
     }
 
@@ -114,14 +123,19 @@ public class OmniParticle extends TextureSheetParticle {
         xd *= o.drag; yd *= o.drag; zd *= o.drag;
         move(xd, yd, zd);
         oRoll = roll;
-        roll += o.rollSpeed;
+        roll += flame ? Math.sin(age * 0.35f) * 0.004f : o.rollSpeed;
+        if (flame) {
+            // Animated flicker: cycle the 4 hand-made frames.
+            setSprite(sprites.get((age / 2) % 4, 3));
+        }
 
         // --- colour: start -> end, easing so the hot core lingers ---
         float ct = t * t * (3f - 2f * t); // smoothstep
         setColor(Mth.lerp(ct, r0, r1), Mth.lerp(ct, g0, g1), Mth.lerp(ct, b0, b1));
 
         // --- alpha: fade in fast, fade out over last 45% ---
-        float fadeIn = Math.min(1f, t / 0.12f);
+        float fi = Math.min(1f, t / 0.12f);
+        float fadeIn = fi * fi * (3f - 2f * fi); // smoothstep, no pop-in
         float fadeOut = t < 0.55f ? 1f : 1f - (t - 0.55f) / 0.45f;
         alpha = peakAlpha * fadeIn * Math.max(0f, fadeOut);
 

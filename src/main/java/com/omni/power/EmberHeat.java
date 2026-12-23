@@ -1,0 +1,212 @@
+package com.omni.power;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.level.block.AbstractFurnaceBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.CandleBlock;
+import net.minecraft.world.level.block.CandleCakeBlock;
+import net.minecraft.world.level.block.TntBlock;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Emberheart furnace lighting (v3.0.0, owner idea), same
+ * control pattern as the Storm redstone connection:
+ *
+ *   Sneak + right-click (empty hand) a furnace / blast
+ *   furnace / smoker -> it burns and smelts WITHOUT fuel
+ *   while the connection is active. Double-sneak stops it
+ *   (the fire then dies out in a few seconds). One furnace
+ *   per player; clicking another moves the connection.
+ *
+ *   Same sneak+right-click also lights a campfire, candle
+ *   or candle cake instantly, and ignites TNT (like flint
+ *   and steel - careful).
+ *
+ * How it works honestly: every second the furnace block
+ * entity's saved "BurnTime" is topped up through its own NBT
+ * (save -> set BurnTime -> load), so vanilla smelting runs
+ * with an empty fuel slot. No fake coal is ever inserted,
+ * so there is nothing to steal/exploit.
+ */
+public final class EmberHeat {
+    private EmberHeat() {}
+
+    /** BurnTime kept topped up while connected (ticks). */
+    public static final int LIT_TICKS = 60;
+
+    private static final class Connection {
+        final ServerLevel level;
+        final BlockPos furnace;
+        Connection(ServerLevel level, BlockPos furnace) {
+            this.level = level;
+            this.furnace = furnace;
+        }
+    }
+
+    private static final Map<UUID, Connection> CONNECTIONS =
+            new HashMap<>();
+
+    public static boolean isConnected(ServerPlayer player) {
+        return CONNECTIONS.containsKey(player.getUUID());
+    }
+
+    public static boolean isFurnace(BlockState state) {
+        return state.getBlock() instanceof AbstractFurnaceBlock;
+    }
+
+    /** Campfire / candle / candle cake that can be lit. */
+    public static boolean isLightable(BlockState state) {
+        Block b = state.getBlock();
+        return b instanceof CampfireBlock
+                || b instanceof CandleBlock
+                || b instanceof CandleCakeBlock;
+    }
+
+    /** Sneak+right-click a furnace: start/move connection. */
+    public static void connect(ServerPlayer player, BlockPos pos) {
+        if (!(player.level() instanceof ServerLevel level)) return;
+        CONNECTIONS.put(player.getUUID(),
+                new Connection(level, pos.immutable()));
+        keepLit(level, pos);
+        flame(level, pos, true);
+        AbilityUtil.sound(player, SoundEvents.FIRECHARGE_USE,
+                0.6f, 1.2f);
+        player.displayClientMessage(Component.literal(
+                "🔥 Furnace connection ON - burns without fuel, "
+                        + "double-sneak to stop")
+                .withStyle(net.minecraft.ChatFormatting.GOLD), true);
+    }
+
+    /** Double-sneak: stop feeding the furnace. */
+    public static void disconnect(ServerPlayer player) {
+        if (CONNECTIONS.remove(player.getUUID()) == null) return;
+        AbilityUtil.sound(player, SoundEvents.FIRE_EXTINGUISH,
+                0.5f, 1.3f);
+        player.displayClientMessage(Component.literal(
+                "🔥 Furnace connection OFF")
+                .withStyle(net.minecraft.ChatFormatting.GRAY), true);
+    }
+
+    /** Silent cleanup (logout/death/power change). */
+    public static void clear(ServerPlayer player) {
+        CONNECTIONS.remove(player.getUUID());
+    }
+
+    /**
+     * While connected: top the furnace up once a second.
+     * If the furnace was broken/replaced, connection ends.
+     * Called every 20 ticks from ModEvents, staggered.
+     */
+    public static void tick(ServerPlayer player) {
+        Connection conn = CONNECTIONS.get(player.getUUID());
+        if (conn == null) return;
+        if (!isFurnace(conn.level.getBlockState(conn.furnace))) {
+            CONNECTIONS.remove(player.getUUID());
+            return;
+        }
+        keepLit(conn.level, conn.furnace);
+        flame(conn.level, conn.furnace, false);
+    }
+
+    private static void keepLit(ServerLevel level, BlockPos pos) {
+        BlockEntity be = level.getBlockEntity(pos);
+        if (!(be instanceof AbstractFurnaceBlockEntity furnace)) {
+            return;
+        }
+        CompoundTag tag = furnace.saveWithFullMetadata();
+        boolean dirty = false;
+        if (tag.getShort("BurnTime") < LIT_TICKS / 2) {
+            tag.putShort("BurnTime", (short) LIT_TICKS);
+            dirty = true;
+        }
+        // Vanilla only sets CookTimeTotal when fuel is eaten;
+        // without fuel it stays 0 and smelting never finishes.
+        if (tag.getShort("CookTimeTotal") <= 0) {
+            BlockState st = level.getBlockState(pos);
+            int total = st.getBlock() instanceof
+                    net.minecraft.world.level.block.BlastFurnaceBlock
+                    || st.getBlock() instanceof
+                    net.minecraft.world.level.block.SmokerBlock
+                    ? 100 : 200;
+            tag.putShort("CookTimeTotal", (short) total);
+            dirty = true;
+        }
+        if (dirty) furnace.load(tag);
+        BlockState state = level.getBlockState(pos);
+        if (state.hasProperty(AbstractFurnaceBlock.LIT)
+                && !state.getValue(AbstractFurnaceBlock.LIT)) {
+            level.setBlock(pos, state.setValue(
+                    AbstractFurnaceBlock.LIT, true), 3);
+            // setBlock may swap the block entity; re-fetch.
+            be = level.getBlockEntity(pos);
+            if (be != null) be.setChanged();
+        } else {
+            furnace.setChanged();
+        }
+    }
+
+    /** Sneak+right-click campfire/candle: light it. */
+    public static boolean light(ServerPlayer player, BlockPos pos) {
+        if (!(player.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        BlockState state = level.getBlockState(pos);
+        Block b = state.getBlock();
+        BlockState lit = null;
+        if (b instanceof CampfireBlock
+                && !state.getValue(CampfireBlock.LIT)) {
+            lit = state.setValue(CampfireBlock.LIT, true);
+        } else if (b instanceof CandleBlock
+                && !state.getValue(CandleBlock.LIT)) {
+            lit = state.setValue(CandleBlock.LIT, true);
+        } else if (b instanceof CandleCakeBlock
+                && !state.getValue(CandleCakeBlock.LIT)) {
+            lit = state.setValue(CandleCakeBlock.LIT, true);
+        }
+        if (lit == null) return false;
+        level.setBlock(pos, lit, 3);
+        flame(level, pos, true);
+        AbilityUtil.sound(player, SoundEvents.FLINTANDSTEEL_USE,
+                0.7f, 1.1f);
+        return true;
+    }
+
+    /** Sneak+right-click TNT: ignite it (flint-and-steel rules). */
+    public static void igniteTnt(ServerPlayer player, BlockPos pos) {
+        if (!(player.level() instanceof ServerLevel level)) return;
+        TntBlock.explode(level, pos);
+        level.setBlock(pos,
+                net.minecraft.world.level.block.Blocks.AIR
+                        .defaultBlockState(), 11);
+        flame(level, pos, true);
+        AbilityUtil.sound(player, SoundEvents.FLINTANDSTEEL_USE,
+                0.8f, 1.0f);
+    }
+
+    /** Small flame puff, no swarm. */
+    private static void flame(ServerLevel level, BlockPos pos,
+                              boolean burst) {
+        level.sendParticles(ParticleTypes.FLAME,
+                pos.getX() + 0.5, pos.getY() + 0.7,
+                pos.getZ() + 0.5, burst ? 10 : 2,
+                0.3, 0.25, 0.3, 0.02);
+        if (burst) {
+            level.sendParticles(ParticleTypes.LAVA,
+                    pos.getX() + 0.5, pos.getY() + 0.8,
+                    pos.getZ() + 0.5, 3, 0.25, 0.2, 0.25, 0.0);
+        }
+    }
+}
