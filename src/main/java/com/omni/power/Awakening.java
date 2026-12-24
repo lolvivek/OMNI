@@ -41,10 +41,14 @@ public final class Awakening {
             0.03, 0.06, 0.10, 0.15, 0.22, 0.30, 0.40, 0.50
     };
 
-    /** Chance the NEXT roll succeeds, given past failures. */
+    /** Chance the NEXT roll succeeds, given past failures.
+     *  Config base/cap rescale the table (defaults identical). */
     public static double chanceForAttempt(int failedAttempts) {
         int i = Math.max(0, Math.min(CHANCES.length - 1, failedAttempts));
-        return CHANCES[i];
+        double base = com.omni.OmniConfig.awakeningBase();
+        double cap = com.omni.OmniConfig.awakeningPityCap();
+        double f = (CHANCES[i] - 0.03) / (0.50 - 0.03);
+        return Math.max(0.0, Math.min(1.0, base + f * (cap - base)));
     }
 
     /**
@@ -85,26 +89,31 @@ public final class Awakening {
         DROWN,          // drowning (storm/water)
         FREEZE,         // freezing / powder snow / stray
         POISON,         // poison effect / witch poison
+        SOUL,           // wither / soul fire / soul sand valley / darkness
         GENERIC         // anything else (zombie, skeleton, ...)
     }
 
     /**
      * Cause -> Main Power id. GENERIC is weighted random among
-     * the 6 starter powers (never Warden - that one must be
+     * the 7 starter powers (never Warden - that one must be
      * earned in the dark); {@code roll} is 0..1 for that pick.
+     * Spectral IS a starter (v3.4.0) and also has its own
+     * SOUL cause (wither/soul fire/soul sand valley/darkness).
      */
     public static String powerForCause(Cause cause, double roll) {
         return switch (cause) {
             case FIRE -> "emberheart";
             case LIGHTNING, PHANTOM, STORM_CONTEXT, DROWN -> "stormborn";
-            case FALL, VOID, ENDER, SHADOW -> "voidwalker";
+            case FALL, VOID, ENDER, SHADOW -> "voidwalker"; // magic/evoker; wither is SOUL
             case EXPLOSION, CRUSH, GOLEM -> "stonefist";
             case WARDEN, DEEP_DARK -> "warden";
             case FREEZE -> "frost";
             case POISON -> "wood";
+            case SOUL -> "spectral";
             case GENERIC -> {
                 String[] starters = {"emberheart", "stormborn",
-                        "voidwalker", "stonefist", "frost", "wood"};
+                        "voidwalker", "stonefist", "frost", "wood",
+                        "spectral"};
                 int i = (int) (Math.max(0.0, Math.min(0.999999, roll))
                         * starters.length);
                 yield starters[i];

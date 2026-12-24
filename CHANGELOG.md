@@ -1,5 +1,503 @@
 # Changelog
 
+## 3.6.3
+
+- **Thunder OUTGOING fixed** (owner v3.6.2 video; return
+  curve/catch was good and is unchanged): spawns at the
+  right hand at eye height, flies straight along the
+  crosshair look vector, CONSTANT orientation from spawn
+  yaw/pitch (no velocity jitter, upward arc, tumble or
+  teleport look), head/tip forward, profile roll sway only.
+- **Normal visible scale for any held item**: bounds-
+  normalized to ~1.05 blocks longest side + NONE display
+  context, so huge modded weapon models (Mjolnir etc) no
+  longer cover the screen diagonal or vanish tiny; stuck
+  pose keeps head-into-wall orientation.
+- **Weight-based hit knockback**: lightweight mobs fly far
+  along the throw direction + slight up, medium mobs/
+  players pushed a few blocks, golem/heavy small push,
+  boss tiny; Strength stat scales, knockback resistance
+  respected; return hits smaller (x0.45) along curve.
+- **Thunder Dash in Normal mode**: slot 4 selectable/
+  castable in Normal (HUD not locked), shorter dash
+  (1.45 vs 2.3) with no damage; Battle = full dash +
+  shock damage. Same stamina 30 and cooldown.
+- Trail/speed/range/cooldown/destruction unchanged from
+  3.6.2 (blue primary, purple secondary, low; 2.2 out,
+  2.6 return curve, 32->40 range, 4s cooldown).
+
+## 3.6.2
+
+- **Thunder Weapon Throw animation** (owner video): weapon
+  flies HEAD/TIP straight toward the target, orientation
+  aligned to velocity, slight roll only - no end-over-end
+  tumble. Return flies a curved side/up arc with tip aiming
+  at the hand, catch pose unchanged. First-person weapon
+  scale reduced (never giant/screen-covering on throw/catch).
+- **Thunder trail**: blue primary streaks + sparks, purple
+  secondary small, low amount, no huge crosses.
+- **Thunder speed**: outbound 2.2 blocks/tick (was 1.85),
+  return accelerating to 2.6; swept substep hit detection
+  so fast flight cannot tunnel through mobs/blocks.
+- **Thunder range +8**: 32 -> 40 blocks by mastery
+  (gentler drop so level throws reach full range; return
+  from max range reliable via curve + snap-in).
+- **Thunder cooldown 4s** (was utility 15s), stamina cost
+  unchanged (15). Recall second cast stays free and does
+  not reset/extend the cooldown (starts on the throw).
+
+## 3.6.1
+
+- **Hold-H healing visual**: hand-rising/glow pose removed
+  entirely - arms stay normal/idle in first and third person.
+  Healing now shows only a low amount of white + golden
+  glowing particles gently rising around the body (3 motes
+  per pulse, ~10/s). No flash, no swarm, no hearts. Heal
+  rate/stamina/cooldown unchanged.
+
+## 3.6.0
+
+- **Souls-like 6 stats**: Vigor (HP), Endurance (stamina +
+  regen + knockback resist), Strength (melee/thrown/boulder/
+  hands damage + knockback, cap +40%), Dexterity (move/attack/
+  projectile speed cap +20%, cooldown/cast speed -15% cap),
+  Power (ability damage cap +40%, heal at half rate), Regen
+  (HP regen + heal channel rate). 110 total points, cap
+  40/stat, soft tiers 20/35 - cannot max all. K screen clean
+  6 rows with icon chips + hover tooltips showing exact
+  next-point value. Migration: Health->Vigor, Stamina->
+  Endurance, Power/Regen kept, Strength/Dexterity start 0.
+  Respec refunds all 6.
+- **Spawn protection REMOVED by default**: ults, Thunder
+  Weapon Throw, earth sink, Frostwalker, Wood Build and fire
+  all work at world spawn - save your own base. Config opt-in
+  remains (`protection.spawnProtectionRadiusOptIn`, default
+  0/off; old `spawnProtectionRadius=64` key is ignored so
+  existing worlds switch off automatically).
+- Wood Root Trap sneak variant: mass roots, up to 12 targets
+  radius 10, +4 stamina per extra target (only charged if at
+  least one grab), lifesteal capped 12 total, players held
+  1.75s, bosses slow-only. Normal cast = single nearest.
+  Roots visibly spread along the ground to each target.
+- **Wood Build permanent structures**: 10 pieces - Block (single oak plank, exact aim-adjacent, 1 stamina, first in cycle), Wall, Ramp,
+  Floor, Roof (pyramid), Stairs, Door wall (real opening door),
+  Window wall, Pillar, Bridge plank. DOUBLE-TAP cast (0.35s)
+  cycles piece (cycle only, nothing placed, stamina refunded);
+  single tap places after the window; sneak+cast places (no
+  longer cycles). HUD shows piece name/cost + double-tap hint,
+  ghost preview per piece. PERMANENT - no despawn, real
+  breakable blocks, air/replaceable placement only. Owner cap
+  256 pieces (config building.woodBuildCap), cap reached =
+  refused message, oldest never auto-removed. Sneak+attack
+  own piece dismantles for half stamina back. Stamina by size
+  (Pillar 2, Stairs 3, Wall/Floor 4, Ramp/Door/Window/Bridge
+  5, Roof 12).
+- **Giant Tree ult rework (domain)**: aim ground range 16,
+  1s root-circle telegraph, tree grows ~2s, eruption roots
+  radius 14 grab max 12 enemies 3s (players 1.75s, boss
+  slow-only) + drain (lifesteal cap 10). 20s domain: caster
+  + own tamed pets heal under canopy (caster 1.5 HP/s +
+  stamina regen x2, pets 1 HP/s), enemies poison spore
+  (total cap 7/target) + slow, branch strike every 2s on
+  highest-HP enemy (8 dmg, max 2 hits/target - ult budget),
+  climbable vine trunk, 3 golden Heartwood Fruit drop.
+  Recast ult = collapse early (root slam 6x scale + heal
+  burst 6). Fire weakness: burning tree ends domain early.
+  HUD domain timer. NO party/ally system - every other
+  player/mob is an enemy; only caster + own pets benefit.
+  Cooldown 120s, stamina 40.
+- **Wood Whip Spider-Man grapple**: sneak+hold vine range
+  24->40 by mastery (32 mid), real pendulum rope physics
+  (tangential momentum kept, gravity swings), A/D steer,
+  W zip pull (rope shortens), S lengthen rope, jump/release
+  launch with momentum boost, chain grapple (slot 1, no
+  cooldown), grapple stamina drain 2/s, thin vine from
+  alternating free hand, leaf burst at attach. Grab target
+  range 18 -> 20.
+- **Wood passive Photosynthesis / Root Drink**: standing or
+  swimming in water (or rain) gradually fills hunger +1 per
+  2s and saturation +0.5 per 2s, small low green sparkle,
+  stops when full. K passive text updated.
+- **Spectral Hands upgrade**: punch destroys blocks in fist
+  area (3x3 tunnel face, 5x5 at Strength 32+, everything
+  except bedrock/unbreakable, container contents drop,
+  debris, 6/10 stamina per punch only if blocks break).
+  Grab rips a 3x3x3 block chunk (visual floating chunk,
+  types preserved, blocks removed = no dupe, block-entity
+  blocks left behind; Strength raises cap 27->40 blocks).
+  Throw chunk = impact AoE 9x scale + scatter/destroy.
+  Sneak put-down places blocks back where they fit, drops
+  blocked ones as items. Carry entities/players unchanged.
+- **Spectral Hammer destruction up**: wide crater radius 5
+  depth 2.5 + diamond-sigil 4 diagonal fissures length 8,
+  obsidian breaks, bedrock survives, container contents
+  drop, debris dust + shockwave. Total cap ~432 blocks,
+  still less than Stone Meteor Fist (560, most destructive).
+- **K stats screen clean at GUI scales 1-4**: responsive
+  compact layout (header/rows/footer shrink, text clipped
+  to its column, Lv/gate line never enters the right
+  panel, respec never overlaps footer). Each stat row now
+  [-] [+] refund/add buttons, top Undo/Redo arrows with
+  session history stack (undo last +/-, redo; respec
+  clears), all server-validated instantly, tooltips kept.
+- **Power display rename** (internal ids/save compat
+  unchanged, old + new command aliases both work):
+  Emberheart -> **PYREHEART**, Storm -> **TEMPEST**,
+  Voidwalker -> **UMBRA**, Stonefist -> **TITANFIST**,
+  The Warden -> **THE WARDEN**, Frost -> **WINTERFALL**,
+  Wood -> **HEARTWOOD**, Spectral -> **SOULFORGE**.
+  HUD/K/awakening/commands/README updated.
+- **Hold-H heal scaling**: rate scales mastery + level +
+  Regen stat - M0 ~1.2 HP/s, M50 ~2.5 HP/s, M100/Lv50
+  ~3.8 base up to ~5.5 HP/s invested; full channel budget
+  6s at rate; stamina 1.6 per HP constant; damage halves
+  rate. K screen shows current HP/s.
+- **UMBRA Shadow Veil fix**: real stealth state - mobs
+  cannot acquire target, existing targets cleared/lose
+  tracking, detection radius 2 blocks (close contact
+  reveals), attacking breaks veil, boss/Warden vibration
+  still senses movement, invisible model + hidden
+  nameplate (vanilla invisibility), minimal footstep motes.
+- **Slot 1 moves: NO cooldown** (all 8 powers), no HUD veil.
+  Stamina cost 10 -> 12 + cast lockout prevent spam/DPS abuse.
+
+## 3.5.1
+
+- **Thunder Weapon duplication fixed**: held stack is reserved
+  the tick cast starts (hand empty, cannot use it, second cast
+  in the windup cannot double-spawn), only one thrown entity
+  per player (spawn guard), return is an idempotent token -
+  entity unregisters + deletes itself BEFORE the exact stack
+  is restored once, inventory return is atomic (no partial-add
+  copies), owed/reserved/active copies merge on login.
+  `/omni cleanup [player]` removes duplicate thrown-weapon
+  copies. Thunder trail particles much smaller/sparser (was
+  screen-covering blue/purple crosses).
+
+## 3.5.0
+
+- **Mjolnir fully removed** (item, hip carry, durability,
+  third-party model/credit). Storm slot 2 is now **Thunder
+  Weapon Throw**: throws the item in your main hand wrapped
+  in thunder (exact stack/enchantments return, durability
+  cost 2, never breaks), smashes breakable blocks in its
+  path incl. obsidian (bedrock/containers/portals + spawn/
+  config/mobGriefing protections, no drops), damages out and
+  back, cast again = free recall. Returns even out of render
+  distance / chunk unload / death; floats orbiting you if
+  inventory is full. Empty hand summons a temporary original
+  thunder axe so the move always works. Lightning Strike
+  unchanged.
+- **Wood vine small + one-handed**: thin strand at screen
+  edge, alternates hands each use, uses the free hand if one
+  holds an item (both busy = left hand). Grab/carry/grapple
+  unchanged.
+- **Spectral studio remake**: gradient lilac/violet/white
+  with gold accents, emissive edges, lilac+gold dust motes.
+  Slot 1 **Spectral Spear** summons into your hand (attack/
+  right-click throw, pierces, vanishes; drop dismisses; 12s).
+  Slot 2 **Chakrams** orbit 12s, right-click shoots one
+  Dismantle-style slash, again the second, sneak+right-click
+  both. Slot 3 **Spectral Hands**: two big hands 14s, attack
+  punch, hold right-click grab blocks/enemies/players,
+  release throw, sneak+right-click put down gently. Slot 4 **Spectral Crossbow** summons into hand (5 bolts/20s): hold right-click draw, release shoot, charge scales speed/damage/pierce, drop dismisses. Slot 5 Spectral Hammer. Soul Sword
+  passive duration/cooldown unchanged.
+- **Poison Bloom**: sneak-cast grows 3 blooms in a triangle
+  around the target (never a line); green poison-gas dust
+  spreads low around each bloom.
+- **Emberheart slot 1: Fireball** (was Flame Bolt): one big
+  fireball, fat trail, small explosion, ignites flammables,
+  no impact flash.
+- **Held Spectral Crossbow**: hold right-click draw, release
+  shoot (charge = speed/damage/pierce), 5 bolts/20s, drop
+  dismisses.
+- **Vanilla hearts exactly**: no compact/custom hearts;
+  Battle HP stacks vanilla rows upward, numeric HP only
+  above 20 hearts.
+- **Hold-to-heal**: hold H, HP grows while stamina drains
+  proportionally, release stops instantly (0.5s lockout;
+  full use 3s cooldown; damage halves rate, no cancel),
+  hands-glow pose + small channel bar.
+- **Balance pass**: per-slot cooldowns (basic 1.2s, utility
+  4s, mid 6s, strong 11s, ult 60s) with HUD sweep, stamina
+  success-only, ults 14-18 no one-shot (Hammer 24->9.5),
+  PvP 0.6, boss partial CC, Thunder throw damage by held
+  weapon capped 13. Full table docs/BALANCE.md.
+- **Stat points ~100 by Lv50/M85**: awakening +5, level
+  +1 (+1 extra/3 levels, Lv50=66), mastery milestones
+  M10/25/40/55/70/85/100 +2 each, first bosses +2 each /
+  repeat +1 cap 20. Cap 30/stat, soft cap after 20 half
+  value (Health +1HP, Stamina +2, Regen +2%, Power +1%
+  per point). Free respec (K confirm / /omni respec
+  confirm), retro migration on login, K shows sources +
+  next milestone.
+- Animation clips renamed/audited for the new moves
+  (anticipation/action/follow-through/recover, joint limits
+  unit-tested). Protocol 13 - both sides must update.
+
+## 3.4.0
+
+- **Spectral, the 8th Main Power (owner).** Pale lilac/white
+  translucent spectral weapons with violet diamond sigils and
+  sparse sparkles (original cuboid models, emissive, no
+  GeckoLib). **Soul Sword passive:** NOT permanent - summons
+  automatically entering Battle mode or when a hostile comes
+  near in Battle, lasts 20s -> 40s by mastery, then
+  dissipates into a diamond sigil with 30s -> 18s cooldown;
+  auto-slash (r4.6, 2.5s cd) + projectile deflect (50% ->
+  80% by mastery, 4s cd) only while active; HUD pill + K
+  Passives row show the live timer/cooldown; leaving Battle,
+  death or logout ends it and starts the cooldown.
+  Moves: **Spear Pierce** (M0, piercing line), **Chakrams**
+  (M15, two orbiting ring blades 6s), **Spectral Crossbow**
+  (M35, held crossbow + 5-bolt burst), **Crushing Fists**
+  (M60, gauntlet guard discs + Resistance II + shockwave),
+  **Spectral Hammer** ult (M85, giant hammer slam, diamond
+  sigil telegraph, crater + fissures - deliberately LESS
+  destructive than Meteor Fist). Awakening: wither / soul
+  fire / soul sand valley / soul blocks / darkness
+  (outside deep dark) -> Spectral; generic pool now 7
+  starters incl. Spectral (never Warden). Icons/logo, full-
+  body cast clips, K/README/BALANCE updated. Protocol 12 -
+  client and server must both update. NOT pushed/released
+  without owner approval after proof.
+- **Mjölnir hip fit (owner teaser fix):** snug on the LEFT
+  hip at belt height like Thor, head front-left clear of the
+  arm, handle diagonal down-back along the thigh, follows
+  body yaw/crouch with walk sway; hip scale exactly +6%
+  (0.68 -> 0.7208).
+
+## 3.3.0
+
+- **Mjölnir, Storm's bound weapon (owner).** Model/texture
+  by Marium (Soulslike Weaponry, CC0-1.0 via Modrinth),
+  converted from GeckoLib geo.json to a native Forge
+  renderer - no GeckoLib/OptiFine dependency. Storm players
+  receive it on awakening/admin set; hip-carried (Thor
+  style) when in inventory but not in hand, synced to other
+  players. **Slot 2 Static Surge replaced by Mjölnir Throw**
+  (Mastery 15; Lightning Strike slot 1 unchanged): cast
+  throws the spinning thunder hammer (blue + small purple
+  trail, small particle spread on impact, no flash),
+  smashing any breakable block in its path incl. obsidian
+  (never bedrock/unbreakable/containers/portals; spawn
+  protection, ult-destruction config and mobGriefing
+  apply; no drops; cap 420 blocks/throw), cast again =
+  free recall that also hits on the way back. Bound: one
+  only, cannot drop/trade/dupe, non-Storm cannot keep it.
+  Death/logout/dimension/chunk-unload returns it to the
+  inventory on respawn/login; full inventory = it floats
+  orbiting you until space frees. Never lost. Protocol 9.
+- **Wood Whip hold controls**: press+hold cast grabs and
+  carries/lifts the target following your aim, release
+  throws it (low damage + small poison); player targets
+  break free in 2.5s, bosses resist (slow+damage). Miss =
+  no stamina. **Sneak+hold** grappling vine attaches to a
+  block and pulls/swings you with momentum, release
+  detaches keeping momentum; stamina drains while holding
+  (grab 3/s, grapple 5/s), max range, blocked line breaks
+  it, death/logout/timeout release safely. Intentional
+  hold exception to the cast edge-trigger rule (protocol
+  10, CastReleasePacket).
+- **Poison Bloom visual redesign** to the owner's
+  reference (`docs/references/poison-bloom.jpg`): tall
+  dark-green stem grows up and arches over, hanging bell
+  flower with purple top, pink petal skirt and yellow
+  stamen; staged grow (stem -> arch -> flower opens),
+  spores drip into the poison cloud below, wilts clean.
+  Sneak+cast grows **3 blooms** around the target
+  (+25 stamina).
+- **Warden exit exhaustion**: leaving Battle form now
+  always costs Weakness + slight Slowness, scaling with
+  time in form - voluntary B exit 10s +1s per 5s in form
+  (cap 60s, Weakness I, II after 60s+ in form),
+  stamina-forced exit x1.5 duration Weakness II,
+  death-save 90s + scaling (cap 120s). Battle locked
+  during exhaustion, "Exhausted Xs" message. Logout /
+  death / dimension change in form stores the exhaustion
+  and applies it on login/respawn - no bypass.
+- **Stamina only spent if the ability fires** (playtest
+  fix): audited all 35 moves - locked / Normal-mode /
+  cooldown / hold-recast already deducted nothing;
+  Glacial Prison no-target and Earth Wall fully-blocked
+  now refund (Glacial pre-checked before deducting, no
+  fake animation). Root/Whip/Build/Carry/Dive/Sonic/
+  Mjolnir/Void/Blink fail paths already refunded.
+- **Stamina bar reaches 100** (playtest fix): regen
+  synced only every 10 ticks, so the final fill tick
+  often never reached the client and the bar stuck at
+  ~98/100. Server now syncs the tick stamina fills,
+  regen lands exactly on max, HUD snaps to exact full.
+- **K stats page redesigned clean**: responsive dark
+  panel (fits any GUI scale), header with power/mastery/
+  level/mode + tabs inside, left stat rows with [+]
+  buttons, right mastery bar + 5 move rows, HP/heal
+  summary - no overlap/clipping (old parchment page
+  overlapped rows and overflowed at the bottom).
+- **Boulder Throw controls**: cast rips the block and it
+  floats beside/above your hand (hover bob + gold aim
+  dust line); **left click (attack button) throws it**
+  toward your crosshair with a punch animation - no
+  second stamina cost. Cast again while floating drops
+  it with half the stamina refunded. Sneak chunk same.
+- **Mode-switch hands fix**: Battle/Normal switch used
+  an over-amplified ROAR pose both ways (arms bent
+  backwards past human limits). Arm pitch/roll now
+  clamped to human joint limits in every clip frame
+  (amp can no longer bend hands backwards overhead
+  either), ROAR gentler, and switching back to Normal
+  plays its own calm BUFF clip.
+- **Ember fire interactions**: Flame Bolt / Magma
+  Eruption / Meteor Call / Inferno Nova ignite flammable
+  blocks they hit (wood, leaves, wool - real fire blocks,
+  vanilla spread, capped count; respects mobGriefing,
+  ultDestruction config and spawn protection; containers
+  never ignited). Ember passive sneak+right-click is now
+  a toggle: unlit campfire/candle/furnace lights as
+  before, lit one extinguishes; aiming at a fire block
+  (within 6 blocks) and sneak+right-clicking puts it
+  out. Double-sneak still stops the furnace connection.
+- **Cast hold bug fix (all powers)**: cast is now
+  edge-triggered - one press = one cast, holding the key
+  never recasts (client drains key-repeat, requires
+  release before next cast). Server cast lockout covers
+  the full cast animation / active window; blocked
+  recasts deduct no stamina. Only whitelist: Wood Build
+  repeat-building while held (0.35s cooldown). Meteor
+  sneak variant stays a press.
+- **Wood Build replaces Wood Wall** (slot 4, M60;
+  slot-3 Poison Bloom unchanged):
+  Fortnite-style instant building. Cast places the current
+  piece in front (Wall 3x3 default), **sneak+cast cycles
+  Wall -> Ramp (stairs) -> Floor**. Real oak plank/stair
+  blocks with a fast grow sweep, breakable, despawn after
+  60s, max 24 pieces per player (oldest removed), clean
+  restore, no drops on despawn, never overwrites real
+  blocks, spawn protection blocks building. 4 stamina per
+  piece, 0.35s repeat cooldown, refund on invalid/blocked.
+  **Ghost preview**: green outline = valid, red = blocked,
+  same placement maths as server.
+- **Root Trap rework**: stamina is only spent when roots
+  actually grab a target - a miss refunds fully with just
+  a 2s cooldown. While rooted, roots drain HP every 0.5s
+  (0.45 x scale) and transfer 50% to the caster as gradual
+  heal, capped 8 HP per cast, PvP-scaled vs players.
+  Bosses get slow + 35% drain, never pinned. Small sap
+  particles, no number clutter.
+- **Giant Tree redesign** to the owner's reference
+  (`docs/references/wood-ult-tree.jpg`): ~20 blocks tall,
+  golden-brown tapered root flare, dark trunk splitting
+  into branches, 4 massive layered canopy clusters in
+  varied greens (oak/birch/jungle/azalea), hanging root
+  strands, organic asymmetry. Grows staged over ~2s
+  (flare -> trunk -> branches -> canopy -> vines), roots
+  grab/poison + ally heal pulses unchanged, decays
+  leaf-first with clean restore, no drops, 850-block cap,
+  spawn-protected areas grow nothing.
+- **Mjölnir durability**: 250, wear melee 1 / slam 3 /
+  throw 4. Self-repairs only while in the owner's
+  inventory (not thrown/stuck/floating): 1 per 2s dry,
+  1/s in rain, 2/s in thunderstorm, with occasional
+  thunder sparks. At 0 it goes **dormant** (no throw,
+  slam or melee bonus) until repaired - it never breaks
+  or vanishes. Wear is preserved through throw/recall,
+  death, logout and full-inventory floating. Tooltip
+  shows durability/dormant state.
+- **Mjölnir melee**: alternating left/right full-body swing
+  combo when attacking with it (first + third person, other
+  players see it); **sneak + right-click = overhead slam**:
+  shockwave damage/knockback in front, small particle
+  spread (no flash), cracks/destroys breakable blocks in a
+  3x2x3 patch (same protections), 15 stamina, 2.5s cooldown,
+  Battle Mode only.
+- **Void Grasp remake (ult)**: grab 5 (M100: 7), sneak mass
+  grab radius 16 cap 24 (M100: 32); held targets take void
+  crush damage every second; throw harder (7 / mass 5 base)
+  with a bigger body-impact crater (3.4x1.6, mass 4.2x1.8 -
+  Meteor Fist still the most destructive ult); ground rift
+  rings + purple-black ropes; **bosses/huge mobs are no
+  longer fully immune**: the rift drags, slows (Slowness III
+  3.5s) and crushes them for 13 base instead of holding.
+  Players still break free in 3s; PvP ability scale applies,
+  no one-shot.
+- **Gradual healing**: H heal now drips in over 4 seconds
+  (same total, hearts grow tick by tick, soft heart motes)
+  instead of instant. Wood forest heal and Giant Tree
+  already healed in small pulses.
+- **Battle HP vs bosses**: awakened Battle Mode max HP =
+  40 base (+10 hearts) + level (cap +32 at Lv50) + mastery
+  (cap +20 at M100) + stat points, hard cap 100 HP
+  (Lv30/M50 ~69, Lv50/M100 92). Normal Mode stays
+  near-vanilla (20 + half bonus). Compact HUD hearts
+  (10 scaled hearts + exact HP numbers) replace stacked
+  vanilla rows above 20 HP. Boss damage still threatens:
+  Warden melee 30-45 and sonic boom 10 through armor
+  checks; see docs/BALANCE.md table.
+
+
+## 3.2.1
+
+- **Signature ult destruction (owner).** Every ult now
+  destroys terrain in its own shape: Inferno Nova wide
+  shallow blast bowl + scorched blackstone/magma rim;
+  Tempest small strike-point craters only; Void Grasp
+  body-impact crater where the thrown target lands;
+  Sonic Boom beam tunnel; Absolute Zero spike-base holes
+  + freeze-shatter, centre intact; Giant Tree trunk/root
+  burst holes. **Meteor Fist is now the most destructive
+  terrain ult**: deep wide crater (6.2x2.8, harder centre),
+  then a delayed outer shockwave ring + 8 radial fissure
+  cracks. Total cap 560 blocks. Entity damage unchanged
+  (no one-shot). Protected blocks, spawn protection,
+  config toggle and mobGriefing still respected; no drops.
+  Freeze-shatter now also respects config/spawn gate.
+
+## 3.2.0
+
+- **Studio animation overhaul.** Full-body keyframed clips
+  for all 35 moves + heal/transform/awakening: torso
+  lean/twist, head counter-rotation, staggered legs, crouch,
+  anticipation -> action -> follow-through -> recover, eased
+  curves, partial-tick interpolation, blend in/out, first-
+  person sync, other players see it (cast packet). Ults
+  biggest. Blockbench animation files + player rig in
+  docs/animations/ (tools/make_animations.py). HUD ult slot
+  gold border. Client-only animation, zero server cost.
+
+## 3.1.0
+
+- **Server protections + config.** Forge server config
+  omni-server.toml (awakening base/pity/cooldown, ult
+  destruction toggle, spawn protection radius default 64,
+  PvP ability damage scale default 60%, mastery rate,
+  particle cap) + client HUD scale. Ult/earth-sink/
+  frostwalker block changes disabled near world spawn.
+  Earth-sink + Frostwalker temp blocks persist restore
+  across restart via SavedData. Death/logout cleanup audit.
+  Docs: docs/SERVER.md config table.
+
+- **Mastery grind rebalance.** Kill XP scales by mob strength
+  (weak 6 / normal 12 / strong 25 / elite 60 / boss 500 /
+  player 40), ability-hit XP capped at 7 per cast (4+2+1, no
+  AoE target farming), survive XP hostile-only with 5s
+  cooldown (no cactus/fire farm), connection-passive use +5
+  with 60s cooldown. Curve softened late: ult M85 total
+  29,578 -> 16,985 XP (~15-20h active play), M100 43,135 ->
+  24,525 prestige. Table in docs/BALANCE.md.
+
+- **Missing connection passives (owner picked).** Frost
+  FROSTWALKER: walking on still water freezes a temporary
+  ice disc underfoot (radius 2, melts back to water 3s after
+  leaving, never melts under a player, sneak = off, lava and
+  flowing water never freeze). Voidwalker UNSEEN: sneaking in
+  darkness (light <= 7) blocks mob target acquisition and
+  makes mobs lose you (unless hit in last 5s or within 4
+  blocks); fall damage halved. Warden Normal-mode VIBRATION
+  SENSE: sneak-tap reveals moving entities within 16 blocks
+  as teal outlines through walls for 2s, 3s cooldown, still
+  entities stay invisible; Battle blind vision unchanged.
+  Protocol unchanged (8) - Warden sense is client-only.
+
 ## 3.0.2
 
 - **Stonefist earth travel (owner asked to see underground
@@ -624,3 +1122,29 @@
 - First release: awakening at <=3 hearts, 4 powers x 3 abilities,
   mastery + character levelling, stat points, Catalyst reroll item,
   R/V/K controls, /omni commands, AI handoff docs.
+
+## v3.5.0 (local, NOT pushed)
+- Removed Mjolnir entirely. Storm slot2 Thunder Weapon Throw:
+  throws held main-hand item (same stack/enchants, 2 durability,
+  never breaks) or summoned thunder axe if empty; spinning by
+  weapon type, thunder trail, FULL destruction tunnel (everything
+  breakable incl obsidian/containers, contents drop; only
+  hardness<0 stays; config+spawn protection only), return curve +
+  catch pose, recall free, owed stack survives death/unload.
+- Throw/catch animation from owner reference: right arm only,
+  windup shoulder-height elbow bent, quick release, follow-through;
+  catch extend/grab/pull-to-chest. Spectral spear/chakram reuse.
+- Wood vine thin one-hand alternating; Poison Bloom sneak = 3
+  triangle + green gas. Ember slot1 Fireball.
+- Spectral remake: held Spear, Chakrams shoot 1/1/both + return,
+  big Hands punch/grab/carry/throw/put-down, held Crossbow
+  draw/release 5 bolts (bolt orientation fixed tip-forward,
+  sticks 5.5s in mob/block), Hammer aim clamp/ground-snap.
+  Soul Sword double-sneak toggle, 40s/18s/80% deflect.
+- Vanilla hearts exactly, Battle rows stack + numeric >40 HP.
+  Hold-H gradual heal channel.
+- Researched balance: slot CD/stam/damage budgets, 110 stat
+  points gated tranches cap 40 tiers, Battle HP max 99.5,
+  PvP x0.6 + 35% single-hit cap, catch-up x1.75, respec rules.
+- Animation backwards-hands fix: clip fixes + renderer hard
+  shoulder clamp; transform arms forward both ways.

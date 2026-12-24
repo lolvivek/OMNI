@@ -142,3 +142,30 @@ Omni is built to stay light on a big multiplayer server. Target:
   power give|set|remove|reset` is the only override. Migration:
   multi-power saves keep the active power as Main, rest dropped.
 - Protocol **8**: server and all clients must run v2.7.0.
+
+## v3.1.0 server protections + config
+
+Forge SERVER config: `<world>/serverconfig/omni-server.toml`
+(created on first start). Client: `config/omni-client.toml`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| awakening.baseChance | 0.03 | First-roll awakening chance |
+| awakening.pityCap | 0.50 | Pity cap after many fails |
+| awakening.cooldownMinutes | 10 | Between awakening rolls (per player; alt-farming still needs near-death + heal above 3 hearts each time) |
+| protection.ultBlockDestruction | true | Ultimates destroy blocks |
+| protection.spawnProtectionRadiusOptIn | **0 (OFF)** | No spawn protection by default: ults, thrown weapon, earth sink, Frostwalker, Wood Build all work at spawn - players must save their own base. Admins who want protection set a radius (e.g. 64). Old `spawnProtectionRadius` key (pre-3.6.0, default 64) is ignored on purpose so existing worlds switch OFF; delete it from the toml. |
+| protection.pvpDamageScale | 0.60 | Ability (magic) damage vs players |
+| progression.masteryRate | 1.0 | Mastery XP multiplier |
+| performance.particleCap | 1800 | Client particle budget |
+| hudScale (client) | 1.0 | Ability HUD size 0.5-2.0 |
+| building.woodBuildCap | 256 | Max PERMANENT Wood Build pieces per player. At cap placement is refused (message), oldest never auto-removed; sneak+attack own piece dismantles. Pieces are real blocks - they stay until broken/dismantled, even across restarts. Spawn protection OFF by default also means builds work at spawn. |
+
+- **Temp blocks survive restart:** earth sink + Frostwalker
+  register originals in SavedData (`omni_temp_blocks`);
+  leftovers restore on level load (never overwriting a block
+  placed after a crash). Ice dash/prison and wood wall/tree
+  still restore in-game only (short-lived, air/log blocks).
+- **Death/logout cleanup:** grab, boulder, blink mark, storm
+  connection, ember connection, warden form and double-sneak
+  state are all cleared on death/logout/dimension change.

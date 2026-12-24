@@ -5,9 +5,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
-/** One channel, eleven packets. Protocol version must match client/server. */
+/** One channel, ten packets. Protocol version must match client/server. */
 public final class ModNetwork {
-    private static final String PROTOCOL = "8"; // v2.7.0: Wings+SwitchPower packets removed
+    private static final String PROTOCOL = "13"; // v3.5.0: Thunder Weapon + Spectral input (both sides must update)
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(OmniMod.MODID, "main"),
             () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
@@ -37,5 +37,14 @@ public final class ModNetwork {
                 ToggleModePacket::encode, ToggleModePacket::decode, ToggleModePacket::handle);
         CHANNEL.registerMessage(id++, FormPacket.class,
                 FormPacket::encode, FormPacket::decode, FormPacket::handle);
+        CHANNEL.registerMessage(id++, CastReleasePacket.class,
+                CastReleasePacket::encode, CastReleasePacket::decode,
+                CastReleasePacket::handle);
+        CHANNEL.registerMessage(id++, BoulderThrowPacket.class,
+                BoulderThrowPacket::encode, BoulderThrowPacket::decode,
+                BoulderThrowPacket::handle);
+        CHANNEL.registerMessage(id++, SpectralInputPacket.class,
+                SpectralInputPacket::encode, SpectralInputPacket::decode,
+                SpectralInputPacket::handle);
     }
 }

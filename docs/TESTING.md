@@ -51,7 +51,7 @@ HUD, screen, or keybinds.
 Create a creative world with cheats, then check:
 
 - [ ] `/omni set emberheart` → POWER LEARNED message, HUD bar appears
-- [ ] **R** uses Flame Bolt, stamina drains; **V** cycles abilities
+- [ ] **R** uses Fireball, stamina drains; **V** cycles abilities
       with lock message at mastery 0 for slots 1/2
 - [ ] `/omni mastery 100` → all abilities usable, biggest visual tier
 - [ ] `/omni mastery 0` → slots 1-4 locked (M15/35/60/85), lock message shows

@@ -30,9 +30,12 @@ import java.util.UUID;
  *
  * Aim at a block and cast: Stonefist RIPS that actual block out of
  * the world (real block state/texture as a falling-block entity),
- * it hovers in front of you, cast again to THROW it where you aim.
- * Sneak = rip a 2x2 chunk (4 blocks). No valid block aimed = pull
- * stone from the ground instead (cobblestone, no hole).
+ * it floats beside/above your hand following you (hover bob +
+ * aim-indicator dust line), LEFT CLICK (attack button) throws it
+ * toward your crosshair - no extra stamina. Cast again while
+ * floating = drop/cancel with HALF the stamina refunded.
+ * Sneak = rip a 2x2 chunk (4 blocks), same float + left-click.
+ * No valid block aimed = pull stone from the ground (cobble).
  *
  * Anti-grief: unbreakable blocks, anything with a block entity
  * (chests, spawners, furnaces...), a deny list, and blocks harder
@@ -62,6 +65,7 @@ public final class BoulderThrow {
         final long expiryTick;
         boolean thrown = false;
         long thrownAt = 0;
+        float paidCost = 0f;
         Held(ServerPlayer caster, boolean chunk, float scale, long now) {
             this.caster = caster;
             this.chunk = chunk;
@@ -141,7 +145,12 @@ public final class BoulderThrow {
             AbilityUtil.sound(player, SoundEvents.STONE_BREAK, 1.2f, 0.6f);
             AbilityUtil.sound(player, SoundEvents.GRINDSTONE_USE, 0.8f, 0.7f);
         }
-        Held held = new Held(player, chunk, scale, level.getGameTime());
+        // Strength = carry weight: boulder damage scales with it.
+        float[] str = {1f};
+        com.omni.capability.OmniCapability.get(player)
+                .ifPresent(d -> str[0] = d.strengthMul());
+        Held held = new Held(player, chunk, scale * str[0],
+                level.getGameTime());
         Vec3 spawnBase = hoverBase(player);
         for (int i = 0; i < states.size(); i++) {
             FallingBlockEntity block = FallingBlockEntity.fall(level,
@@ -154,26 +163,76 @@ public final class BoulderThrow {
             block.time = 1;
             held.blocks.add(block);
         }
+        held.paidCost = com.omni.event.OmniLogic.lastPaidCost;
         HELD.put(player.getUUID(), held);
         Fx.flash(level, spawnBase, 0xC98A3D, Fx.tier(mastery));
         Fx.burst(level, ParticleTypes.CLOUD, spawnBase, 16, 0.5, 0.05);
         player.displayClientMessage(Component.literal(fallback
-                ? "🪨 Pulled stone from the ground! Cast again to THROW"
-                : "🪨 Ripped " + states.size() + " block(s) out! Cast again to THROW"
+                ? "🪨 Stone floating! LEFT CLICK to throw, cast again to drop"
+                : "🪨 Ripped " + states.size() + " block(s) out! "
+                        + "LEFT CLICK to throw, cast again to drop"
                         + (chunk ? "" : "  (sneak+cast = 2x2 chunk)"))
                 .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), true);
     }
 
+    /** Float beside/above the right hand, following the player. */
     private static Vec3 hoverBase(ServerPlayer player) {
+        Vec3 look = player.getLookAngle();
+        Vec3 side = new Vec3(-look.z, 0, look.x).normalize();
         return player.getEyePosition()
-                .add(player.getLookAngle().scale(3.2)).add(0, -0.4, 0);
+                .add(look.scale(2.1))
+                .add(side.scale(0.95))   // beside the hand
+                .add(0, 0.55, 0);        // above the hand
     }
 
-    /** R again while holding: hurl the block(s) where you aim. Free. */
+    /** Half the pickup cost back on cancel. Pure for tests. */
+    public static float cancelRefund(float paidCost) {
+        return com.omni.capability.OmniData.cancelRefund(paidCost);
+    }
+
+    /** LEFT CLICK while floating: throw toward crosshair.
+     *  Free - stamina was paid once at pickup. */
     public static void throwHeld(ServerPlayer player) {
         Held held = HELD.get(player.getUUID());
         if (held == null || held.thrown) return;
+        // Punch-throw body animation for everyone watching.
+        com.omni.network.ModNetwork.CHANNEL.send(
+                net.minecraftforge.network.PacketDistributor
+                        .TRACKING_ENTITY_AND_SELF.with(() -> player),
+                new com.omni.network.CastAnimPacket(player.getId(),
+                        com.omni.power.CastType.PUNCH, "Boulder Throw"));
+        player.swing(net.minecraft.world.InteractionHand.MAIN_HAND, true);
         doThrow(held, false);
+    }
+
+    /** Cast again while floating: drop it, half stamina back. */
+    public static void cancelDrop(ServerPlayer player) {
+        Held held = HELD.remove(player.getUUID());
+        if (held == null || held.thrown) return;
+        for (FallingBlockEntity block : held.blocks) {
+            if (block.isRemoved()) continue;
+            block.setNoGravity(false);
+            block.setDeltaMovement(0, -0.15, 0);
+            block.hurtMarked = true;
+            block.dropItem = false;
+            block.disableDrop();
+            // Breaks harmlessly on landing (no damage, no drop).
+            Fx.schedule((ServerLevel) player.level(), 40, () -> {
+                if (!block.isRemoved()) block.discard();
+            });
+        }
+        float refund = cancelRefund(held.paidCost);
+        OmniCapability.get(player).ifPresent(d -> {
+            d.stamina = com.omni.capability.OmniData.refundedStamina(
+                    d.stamina, d.maxStamina(), refund);
+            d.grabCooldownEnd = Math.max(d.grabCooldownEnd,
+                    player.level().getGameTime() + 20); // 1s recast gate
+            com.omni.event.OmniLogic.sync(player);
+        });
+        AbilityUtil.sound(player, SoundEvents.STONE_BREAK, 0.8f, 0.7f);
+        player.displayClientMessage(Component.literal(
+                "🪨 Boulder dropped (+" + (int) refund + " stamina back)")
+                .withStyle(ChatFormatting.GOLD), true);
     }
 
     private static void doThrow(Held held, boolean auto) {
@@ -270,6 +329,18 @@ public final class BoulderThrow {
                             level.sendParticles(ParticleTypes.CLOUD,
                                     block.getX(), block.getY() + 0.2, block.getZ(),
                                     1, 0.3, 0.1, 0.3, 0.01);
+                        }
+                        // Aim indicator: dust line from boulder
+                        // toward the crosshair direction.
+                        if (i == 0 && now % 4 == 0
+                                && player.level() instanceof ServerLevel level) {
+                            Vec3 from = block.position().add(0, 0.5, 0);
+                            for (double t = 1.2; t <= 4.8; t += 1.2) {
+                                Vec3 p = from.add(look.scale(t));
+                                level.sendParticles(
+                                        Fx.dust(0xFFC94D, 1.1f),
+                                        p.x, p.y, p.z, 1, 0, 0, 0, 0);
+                            }
                         }
                     }
                 }

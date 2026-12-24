@@ -2,9 +2,9 @@
 
 **Survive near death. Awaken a power. Master it.**
 
-`Minecraft 1.20.1` · `Forge 47.x` · `v3.0.2` · `MIT`
+`Minecraft 1.20.1` · `Forge 47.x` · `v3.6.3` · `MIT`
 
-Omni is a superpower mod with **7 Main Powers**. You don't choose
+Omni is a superpower mod with **8 Main Powers**. You don't choose
 yours — when damage drops you to 2 hearts, there is a rare chance
 you awaken, and **what nearly killed you decides your power**.
 One power per player, permanent, cast bare-handed. No weapons,
@@ -15,29 +15,42 @@ All code, names and assets are original.
 
 ## Attack GIFs
 
-| Meteor Call (Emberheart) | Tempest ult (Storm) |
+| Fireball (PYREHEART) | Meteor Call (PYREHEART) |
 |---|---|
-| ![Meteor Call](docs/images/gif-meteor-call.gif) | ![Tempest](docs/images/gif-tempest.gif) |
+| ![Fireball](docs/images/gif-fireball.gif) | ![Meteor Call](docs/images/gif-meteor-call.gif) |
 
-| Ice Spikes (Frost) | Absolute Zero ult (Frost) |
+| Thunder Weapon Throw (TEMPEST) | Void Grasp (UMBRA) |
 |---|---|
-| ![Ice Spikes](docs/images/gif-ice-spikes.gif) | ![Absolute Zero](docs/images/gif-absolute-zero.gif) |
+| ![Thunder Weapon Throw](docs/images/gif-thunder-throw.gif) | ![Void Grasp](docs/images/gif-void-grasp.gif) |
 
-| Giant Tree ult (Wood) | Earth travel (Stonefist) |
+| Shadow Veil (UMBRA) | Meteor Fist ult (TITANFIST) |
 |---|---|
-| ![Giant Tree](docs/images/gif-giant-tree.gif) | ![Earth travel](docs/images/gif-earth-travel.gif) |
+| ![Shadow Veil](docs/images/gif-shadow-veil.gif) | ![Meteor Fist](docs/images/gif-meteor-fist.gif) |
 
-## The 7 Main Powers
+| Sonic Boom ult (THE WARDEN) | Absolute Zero ult (WINTERFALL) |
+|---|---|
+| ![Sonic Boom](docs/images/gif-sonic-boom.gif) | ![Absolute Zero](docs/images/gif-absolute-zero.gif) |
+
+| Giant Tree ult (HEARTWOOD) | Vine Grapple (HEARTWOOD) |
+|---|---|
+| ![Giant Tree](docs/images/gif-giant-tree.gif) | ![Vine Grapple](docs/images/gif-grapple.gif) |
+
+| Spectral Hammer ult (SOULFORGE) | Chakrams (SOULFORGE) |
+|---|---|
+| ![Spectral Hammer](docs/images/gif-spectral-hammer.gif) | ![Chakrams](docs/images/gif-chakrams.gif) |
+
+## The 8 Main Powers
 
 | Power | Style | Ult (Mastery 85) |
 |---|---|---|
-| 🔥 **Emberheart** | Fire, meteors, magma | Inferno Nova |
-| ⚡ **Storm** | Blue lightning, purple sparks | Tempest |
-| 🌌 **Voidwalker** | Teleport, shadow, grab & throw | Void Grasp |
-| 🪨 **Stonefist** | Earth, tank, throw real blocks | Meteor Fist |
-| 🗿 **The Warden** | Transform, blind, vibration vision | Sonic Boom |
-| ❄️ **Frost** | Ice crystal, prison, spikes | Absolute Zero |
-| 🌿 **Wood** | Vine, roots, poison, giant tree | Giant Tree |
+| 🔥 **PYREHEART** | Fire, meteors, magma | Inferno Nova |
+| ⚡ **TEMPEST** | Blue lightning, purple sparks | Tempest |
+| 🌌 **UMBRA** | Teleport, shadow, grab & throw | Void Grasp |
+| 🪨 **TITANFIST** | Earth, tank, throw real blocks | Meteor Fist |
+| 🗿 **THE WARDEN** | Transform, blind, vibration vision | Sonic Boom |
+| ❄️ **WINTERFALL** | Ice crystal, prison, spikes | Absolute Zero |
+| 🌿 **HEARTWOOD** | Vine, roots, poison, giant tree | Giant Tree |
+| ◆ **SOULFORGE** | Lilac spectral weapons, soul sword | SOULFORGE Hammer |
 
 Each power has **5 moves** unlocking at Mastery
 **0 / 15 / 35 / 60 / 85** (the 5th is the ult). Moves cost
@@ -49,21 +62,26 @@ casting animation.
 
 | Power | M0 | M15 | M35 | M60 | M85 ult |
 |---|---|---|---|---|---|
-| Emberheart | Flame Bolt | Ember Dash | Meteor Call | Magma Eruption | Inferno Nova |
-| Storm | Lightning Strike | Static Surge | Chain Lightning | Thunder Dash | Tempest |
-| Voidwalker | Blink | Shadow Veil | Phase Strike | Void Rift | Void Grasp |
-| Stonefist | Seismic Slam | Stone Skin | Earth Wall | Boulder Throw | Meteor Fist |
-| The Warden | Super Punch | Carry | Sculk Dive | Darkness Roar | Sonic Boom |
-| Frost | Frost Shard | Ice Dash | Glacial Prison | Ice Spikes | Absolute Zero |
-| Wood | Wood Whip | Root Trap | Poison Bloom | Wood Wall | Giant Tree |
+| PYREHEART | Fireball | Ember Dash | Meteor Call | Magma Eruption | Inferno Nova |
+| TEMPEST | Lightning Strike | Thunder Weapon Throw | Chain Lightning | Thunder Dash | Tempest |
+| UMBRA | Blink | Shadow Veil | Phase Strike | Void Rift | Void Grasp |
+| TITANFIST | Seismic Slam | Stone Skin | Earth Wall | Boulder Throw | Meteor Fist |
+| THE WARDEN | Super Punch | Carry | Sculk Dive | Darkness Roar | Sonic Boom |
+| WINTERFALL | WINTERFALL Shard | Ice Dash | Glacial Prison | Ice Spikes | Absolute Zero |
+| HEARTWOOD | HEARTWOOD Whip | Root Trap | Poison Bloom | HEARTWOOD Build | Giant Tree |
+| SOULFORGE | SOULFORGE Spear | Chakrams | SOULFORGE Hands | SOULFORGE Crossbow | SOULFORGE Hammer |
 
 Highlights: Meteor Call marks the ground and a meteor falls
 (sneak+cast = bigger). Blink goes 18–32 blocks and can mark a
 target to drag along. Void Grasp grabs and throws enemies
 (sneak = mass grab). Boulder Throw rips a real block out of the
-ground. The Warden transforms with **B** — blind, seeing only
-vibration-lit blocks (sneak-tap = Sonic Pulse). Frost cages
-targets in real ice blocks. Wood grows a real oak-log wall.
+ground. THE WARDEN transforms with **B** — blind, seeing only
+vibration-lit blocks (sneak-tap = Sonic Pulse). WINTERFALL cages
+targets in real ice blocks. SOULFORGE's **Soul Sword** summons
+itself when you enter Battle (or a hostile comes near):
+20–40s of auto-slashes and projectile deflects by mastery,
+then it dissipates into a diamond sigil (30–18s cooldown,
+timer on HUD + K screen).
 
 **Ults destroy blocks — logically.** The shape matches the
 attack: Tempest craters only at strike points, Sonic Boom
@@ -89,32 +107,45 @@ server announcement.
 
 | What nearly kills you | You awaken |
 |---|---|
-| Fire, lava, Blaze | 🔥 Emberheart |
-| Lightning, Phantom, thunderstorm | ⚡ Storm |
-| Fall, void, Enderman | 🌌 Voidwalker |
-| Explosion, crushing, Iron Golem | 🪨 Stonefist |
-| Freezing, powder snow, Stray | ❄️ Frost |
-| Poison, Witch | 🌿 Wood |
-| Warden, sonic boom, deep dark | 🗿 The Warden |
+| Fire, lava, Blaze | 🔥 PYREHEART |
+| Lightning, Phantom, thunderstorm | ⚡ TEMPEST |
+| Fall, void, Enderman | 🌌 UMBRA |
+| Explosion, crushing, Iron Golem | 🪨 TITANFIST |
+| Freezing, powder snow, Stray | ❄️ WINTERFALL |
+| Poison, Witch | 🌿 HEARTWOOD |
+| Wither, soul fire, soul sand valley, darkness | ◆ SOULFORGE |
+| Warden, sonic boom, deep dark | 🗿 THE WARDEN |
 | Anything else | Random starter (never Warden) |
 
 ## Connection passives
 
 Your power works on the world, not just in fights:
 
-- ⚡ **Storm** — sneak + right-click redstone (empty hand):
+- ⚡ **TEMPEST** — sneak + right-click redstone (empty hand):
   the whole **1 chunk** is powered at strength 15. Double-sneak
   stops. (Yes, TNT in the chunk ignites.)
-- 🔥 **Emberheart** — sneak + right-click a furnace: it smelts
+- 🔥 **PYREHEART** — sneak + right-click a furnace: it smelts
   **without fuel** until double-sneak. Also lights campfires
   and candles.
-- 🪨 **Stonefist** — sneak + jump: aim down for a pit, forward
+- 🪨 **TITANFIST** — sneak + jump: aim down for a pit, forward
   for a tunnel, up-forward for a staircase out. Natural earth
   only, blocks come back, **ores and crafted base blocks never
   sink** — no raiding through stone-brick walls.
-- 🌿 **Wood** — slow silent healing near trees / in a forest.
+- 🌿 **HEARTWOOD** — slow silent healing near trees / in a forest.
+- ◆ **SOULFORGE** — **Soul Sword:** timed floating sword
+  (see above); pale lilac translucent weapons with violet
+  diamond sigils, sparse sparkles.
+- ❄️ **WINTERFALL** — **Frostwalker:** walk on still water and it
+  freezes under your feet, melting back seconds after you
+  leave. Sneak turns it off (swim/dive). Lava never freezes.
+- 🌌 **UMBRA** — **Unseen:** sneak in darkness (light ≤ 7)
+  and mobs can't acquire you / lose you, unless you hit them
+  recently or they're right next to you. Fall damage halved.
+- 🗿 **THE WARDEN (Normal mode)** — sneak-tap **Vibration
+  Sense:** moving beings within 16 blocks glow teal through
+  walls for 2s (3s cooldown). Standing still = invisible.
 - Your own element never hurts you (fire, lightning, freezing,
-  poison, fall damage for Stonefist…).
+  poison, fall damage for TITANFIST…).
 
 ## Progression
 
@@ -123,13 +154,18 @@ Your power works on the world, not just in fights:
   M100 is the capstone (damage + title).
 - **Level** mirrors your highest XP level and never drops,
   even after death: +1 heart per 5 levels (cap +10), up to
-  +25% ability strength. Stat points go into Health, Stamina,
-  Regen or Power on the **K** screen.
+  +25% ability strength. 110 stat points go into six
+  Souls-like stats on the **K** screen: **Vigor** (HP),
+  **Endurance** (stamina), **Strength** (melee/thrown),
+  **Dexterity** (speed/cast), **Power** (ability damage),
+  **Regen** (HP regen/heal). Cap 40/stat, soft tiers after
+  20/35 - you cannot max everything. Slot 1 moves have no
+  cooldown (stamina + cast animation limit spam).
 - **Healing:** kill **3 Witches + 2 Iron Golems** to unlock
   forever, then press **H**. Scales with level.
 - **Battle / Normal (B):** Normal = 10 hearts base, attacks
   locked, healing and non-violent moves allowed. Battle =
-  full HP, all moves. The Warden transforms in Battle Mode.
+  full HP, all moves. THE WARDEN transforms in Battle Mode.
 
 ## Controls
 
@@ -151,7 +187,7 @@ your actual keys.
 ## Install
 
 1. Install **Forge 1.20.1 (47.x)**.
-2. Download `omni-3.0.2.jar` from
+2. Download `omni-3.5.0.jar` from
    [Releases](https://github.com/lolvivek/OMNI/releases).
 3. Drop it in your `mods/` folder. On a server, **every player
    and the server** need the same version.
@@ -173,7 +209,7 @@ Every admin action takes an optional player name
 
 ## For developers
 
-Build with JDK 17: `./gradlew build` → `build/libs/omni-3.0.2.jar`.
+Build with JDK 17: `./gradlew build` → `build/libs/omni-3.5.0.jar`.
 
 - [AGENTS.md](AGENTS.md) — read this first (AI assistants too)
 - [docs/POWER_TEMPLATE.md](docs/POWER_TEMPLATE.md) — add your
@@ -183,7 +219,34 @@ Build with JDK 17: `./gradlew build` → `build/libs/omni-3.0.2.jar`.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — what's planned
 - [CHANGELOG.md](CHANGELOG.md) — version history
 
+## v3.5.0 highlights
+
+- **Thunder Weapon Throw** (TEMPEST slot 2): throws the item in
+  your main hand wrapped in thunder — same stack and
+  enchantments back, small durability cost, smashes blocks in
+  its path, returns even after death/unload (floats orbiting
+  you if your inventory is full). Empty hand summons a
+  temporary thunder axe. No bound weapon item.
+- **SOULFORGE remake**: held spear (attack/right-click throw,
+  drop dismiss), chakrams you shoot one by one
+  (sneak+right-click both, Dismantle-style slashes), and two
+  big **SOULFORGE Hands** (attack punch, hold right-click grab
+  blocks/enemies/players, release throw, sneak+right-click
+  put down). Studio lilac/violet/white/gold styling + dust.
+- **HEARTWOOD**: thin one-hand vine (alternates hands, uses the
+  free hand if one is busy; both busy = left), Poison Bloom
+  sneak-cast grows 3 blooms in a triangle with green poison
+  gas dust.
+- **SOULFORGE Crossbow** is held like a real crossbow: hold right-click to draw, release to shoot (charge = speed/damage/pierce), 5 bolts then it vanishes; drop dismisses.
+- **PYREHEART slot 1 is now Fireball**: one big fireball,
+  small explosion, ignites flammables.
+
+All code, names and assets are original.
+
 ## License
 
 MIT — see [LICENSE](LICENSE). Use, modify and distribute with
 attribution.
+
+## v3.5.0 (local, not released)
+Thunder Weapon Throw (held item, full destruction, catch anim), SOULFORGE Spear/Chakrams/Hands/Crossbow remake, thin one-hand HEARTWOOD vine, triangle Poison Bloom, Ember Fireball, vanilla hearts, hold-H heal, researched balance (110 stat points, slot budgets), backwards-hands animation fix, Soul Sword double-sneak toggle. See docs/BALANCE.md + CHANGELOG.md.

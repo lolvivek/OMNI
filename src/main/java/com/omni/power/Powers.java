@@ -7,6 +7,7 @@ import com.omni.power.impl.VoidwalkerPower;
 import com.omni.power.impl.WardenPower;
 import com.omni.power.impl.FrostPower;
 import com.omni.power.impl.WoodPower;
+import com.omni.power.impl.SpectralPower;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -29,6 +30,7 @@ public final class Powers {
         register(new WardenPower());
         register(new FrostPower());
         register(new WoodPower());
+        register(new SpectralPower()); // 8th power v3.4.0
         // register(new MyCustomPower());   // <-- your powers go here
     }
 
@@ -40,9 +42,32 @@ public final class Powers {
 
     public static List<Power> all() { return List.copyOf(ALL); }
 
+    /** Internal ids never change (save compat). Display
+     *  names: PYREHEART/TEMPEST/UMBRA/TITANFIST/THE WARDEN/
+     *  WINTERFALL/HEARTWOOD/SOULFORGE. Old names + new names
+     *  both work as command aliases. */
+    public static final java.util.Map<String, String> ALIASES =
+            java.util.Map.ofEntries(
+                    java.util.Map.entry("pyreheart", "emberheart"),
+                    java.util.Map.entry("ember", "emberheart"),
+                    java.util.Map.entry("tempest", "stormborn"),
+                    java.util.Map.entry("storm", "stormborn"),
+                    java.util.Map.entry("umbra", "voidwalker"),
+                    java.util.Map.entry("void", "voidwalker"),
+                    java.util.Map.entry("titanfist", "stonefist"),
+                    java.util.Map.entry("stone", "stonefist"),
+                    java.util.Map.entry("thewarden", "warden"),
+                    java.util.Map.entry("winterfall", "frost"),
+                    java.util.Map.entry("heartwood", "wood"),
+                    java.util.Map.entry("soulforge", "spectral"));
+
     @Nullable
     public static Power byId(String id) {
-        for (Power p : ALL) if (p.id().equals(id)) return p;
+        if (id == null) return null;
+        String key = id.toLowerCase().replace(" ", "")
+                .replace("_", "").replace("-", "");
+        String resolved = ALIASES.getOrDefault(key, id.toLowerCase());
+        for (Power p : ALL) if (p.id().equals(resolved)) return p;
         return null;
     }
 

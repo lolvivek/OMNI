@@ -4,7 +4,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 import java.util.function.Supplier;
-/** Client -> server: spend 1 stat point. stat: 0 health 1 stamina 2 regen 3 power. */
+/** Client -> server: spend 1 stat point. stat: 0 Vigor 1 Endurance 2 Regen 3 Power 4 Strength 5 Dexterity add, 10-15 refund same stat, 9 respec. */
 public class SpendStatPacket {
     public final int stat;
     public SpendStatPacket(int stat) { this.stat = stat; }

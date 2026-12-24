@@ -68,6 +68,17 @@ public final class WardenClient {
             new HashMap<>();
     private static boolean sneakWasDown = false;
     private static int sonicReadyTick = 0;
+    // v3.1.0 Normal-mode Vibration Sense: sneak-tap pulse
+    // reveals MOVING entities through walls (teal outlines,
+    // 2s), radius 16, 3s cooldown. Still = invisible.
+    private static final Map<Integer, Integer> REVEALED =
+            new HashMap<>(); // entity id -> expiry tick
+    private static final Map<Integer, Vec3> sensePrevPos =
+            new HashMap<>();
+    private static final Map<Integer, Integer> senseMoving =
+            new HashMap<>(); // id -> last moved tick
+    private static int vibrationReadyTick = 0;
+    private static boolean normalSneakWasDown = false;
 
     public static void update(int entityId, boolean form) {
         if (form) IN_FORM.add(entityId);
@@ -101,6 +112,7 @@ public final class WardenClient {
         if (!localInForm()) {
             resetSense();
             wasInForm = false;
+            normalSenseTick(mc);
             return;
         }
         int nowTick = (int) mc.level.getGameTime();
@@ -179,6 +191,125 @@ public final class WardenClient {
             lastScanPos = here;
             scanSenseBlocks(mc);
         }
+    }
+
+    /** Normal mode (not transformed) Vibration Sense. */
+    private static void normalSenseTick(Minecraft mc) {
+        boolean isWarden = "warden".equals(ClientData.DATA.powerId)
+                && !ClientData.DATA.battleMode;
+        if (!isWarden) {
+            REVEALED.clear();
+            sensePrevPos.clear();
+            senseMoving.clear();
+            normalSneakWasDown = false;
+            return;
+        }
+        int nowTick = (int) mc.level.getGameTime();
+        // Track who is moving (every 5 ticks, radius 16).
+        if (nowTick % 5 == 0) {
+            for (LivingEntity e : mc.level.getEntitiesOfClass(
+                    LivingEntity.class,
+                    mc.player.getBoundingBox().inflate(
+                            com.omni.power.ConnectionPassives
+                                    .VIBRATION_RADIUS),
+                    e -> e != mc.player && e.isAlive())) {
+                Vec3 prev = sensePrevPos.put(e.getId(), e.position());
+                if (prev != null
+                        && e.position().distanceTo(prev) > 0.05) {
+                    senseMoving.put(e.getId(), nowTick);
+                }
+            }
+            if (sensePrevPos.size() > 128) sensePrevPos.clear();
+        }
+        boolean sneakDown = mc.options.keyShift.isDown();
+        if (sneakDown && !normalSneakWasDown && mc.screen == null
+                && nowTick >= vibrationReadyTick) {
+            vibrationReadyTick = nowTick
+                    + com.omni.power.ConnectionPassives
+                            .VIBRATION_COOLDOWN;
+            REVEALED.clear();
+            for (var mv : senseMoving.entrySet()) {
+                if (nowTick - mv.getValue() > 20) continue;
+                int id = mv.getKey();
+                REVEALED.put(id, nowTick
+                        + com.omni.power.ConnectionPassives
+                                .VIBRATION_REVEAL);
+            }
+            mc.level.playLocalSound(mc.player.getX(),
+                    mc.player.getY(), mc.player.getZ(),
+                    SoundEvents.WARDEN_HEARTBEAT,
+                    SoundSource.PLAYERS, 0.5f, 1.3f, false);
+        }
+        normalSneakWasDown = sneakDown;
+        REVEALED.values().removeIf(exp -> nowTick > exp);
+    }
+
+    /** Teal outlines through walls for revealed movers. */
+    private static void renderVibration(
+            net.minecraftforge.client.event.RenderLevelStageEvent event,
+            Minecraft mc) {
+        if (REVEALED.isEmpty() || localInForm()) return;
+        int nowTick = (int) mc.level.getGameTime();
+        Vec3 cam = event.getCamera().getPosition();
+        PoseStack pose = event.getPoseStack();
+        pose.pushPose();
+        pose.translate(-cam.x, -cam.y, -cam.z);
+        RenderSystem.disableDepthTest();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        // Filled translucent box first (reads through walls),
+        // then bright edges.
+        RenderSystem.disableCull();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        Tesselator tesselator = Tesselator.getInstance();
+        BufferBuilder buffer = tesselator.getBuilder();
+        Matrix4f mat = pose.last().pose();
+        buffer.begin(VertexFormat.Mode.QUADS,
+                DefaultVertexFormat.POSITION_COLOR);
+        for (var entry : REVEALED.entrySet()) {
+            var e = mc.level.getEntity(entry.getKey());
+            if (!(e instanceof LivingEntity le) || !le.isAlive())
+                continue;
+            float fade = Math.min(1f,
+                    (entry.getValue() - nowTick) / 15f);
+            AABB bb = le.getBoundingBox().inflate(0.08);
+            float a = 0.28f * fade;
+            float x0=(float)bb.minX,y0=(float)bb.minY,z0=(float)bb.minZ;
+            float x1=(float)bb.maxX,y1=(float)bb.maxY,z1=(float)bb.maxZ;
+            float[][] faces = {
+                {x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1},
+                {x1,y0,z0,x0,y0,z0,x0,y1,z0,x1,y1,z0},
+                {x0,y0,z0,x0,y0,z1,x0,y1,z1,x0,y1,z0},
+                {x1,y0,z1,x1,y0,z0,x1,y1,z0,x1,y1,z1},
+                {x0,y1,z1,x1,y1,z1,x1,y1,z0,x0,y1,z0},
+                {x0,y0,z0,x1,y0,z0,x1,y0,z1,x0,y0,z1}};
+            for (float[] f : faces)
+                for (int i = 0; i < 4; i++)
+                    buffer.vertex(mat, f[i*3], f[i*3+1], f[i*3+2])
+                            .color(0.10f, 0.95f, 0.85f, a).endVertex();
+        }
+        tesselator.end();
+        RenderSystem.enableCull();
+        RenderSystem.lineWidth(2.5f);
+        RenderSystem.setShader(
+                GameRenderer::getRendertypeLinesShader);
+        buffer.begin(VertexFormat.Mode.LINES,
+                DefaultVertexFormat.POSITION_COLOR_NORMAL);
+        for (var entry : REVEALED.entrySet()) {
+            var e = mc.level.getEntity(entry.getKey());
+            if (!(e instanceof LivingEntity le) || !le.isAlive())
+                continue;
+            float fade = Math.min(1f,
+                    (entry.getValue() - nowTick) / 15f);
+            LevelRenderer.renderLineBox(pose, buffer,
+                    le.getBoundingBox().inflate(0.08),
+                    0.10f, 0.95f, 0.85f, 0.9f * fade);
+        }
+        tesselator.end();
+        RenderSystem.lineWidth(1f);
+        RenderSystem.enableDepthTest();
+        RenderSystem.disableBlend();
+        pose.popPose();
     }
 
     private static void resetSense() {
@@ -264,7 +395,8 @@ public final class WardenClient {
         if (event.getStage() != net.minecraftforge.client.event
                 .RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null || !localInForm()) return;
+        if (mc.level == null || mc.player == null) return;
+        if (!localInForm()) { renderVibration(event, mc); return; }
         Vec3 cam = event.getCamera().getPosition();
         PoseStack pose = event.getPoseStack();
         pose.pushPose();

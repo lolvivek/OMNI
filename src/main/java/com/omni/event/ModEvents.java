@@ -2,7 +2,9 @@ package com.omni.event;
 
 import com.omni.OmniMod;
 import com.omni.capability.OmniCapability;
+import com.omni.capability.OmniData;
 import com.omni.power.Powers;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -14,6 +16,9 @@ import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.entity.item.ItemTossEvent;
+import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
+import net.minecraftforge.event.entity.living.LivingDropsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -58,12 +63,40 @@ public class ModEvents {
                         200, 0, false, false));
             }
             com.omni.power.WardenForm.cleanup(player);
+            com.omni.power.WardenForm.applyPending(player);
             OmniLogic.observeLevel(player);
             OmniCapability.get(player).ifPresent(data -> {
                 OmniLogic.applyHealthBonus(player, data);
                 OmniLogic.applyPassives(player, data);
             });
             OmniLogic.sync(player);
+            com.omni.power.ThunderWeapon.onReturn(player);
+            // Retro stat points (v3.5.0 distribution, once):
+            // grant = earned - spent - unspent.
+            OmniCapability.get(player).ifPresent(data -> {
+                if (!data.statMigrationV35c) {
+                    int mastery = data.isAwakened()
+                            ? data.masteryLevel(data.powerId) : 0;
+                    int grant = OmniData.retroStatPoints(
+                            data.isAwakened(), data.charLevel, mastery,
+                            data.bossPointsEarned,
+                            data.spentStatPoints(), data.statPoints);
+                    data.statPoints += grant;
+                    int claimed = data.claimMasteryMilestones(mastery);
+                    data.statPoints -= claimed;
+                    if (data.isAwakened()) data.starterPointsGranted = true;
+                    data.statMigrationV35c = true;
+                    data.statMigrationV35b = true;
+                    data.statMigrationV35 = true;
+                    if (grant > 0) {
+                        player.sendSystemMessage(net.minecraft.network.chat
+                                .Component.literal("Stat update: +" + grant
+                                        + " retro stat points (~100 by Lv50/M85). Free respec in K screen!")
+                                .withStyle(net.minecraft.ChatFormatting.GOLD));
+                    }
+                    OmniLogic.sync(player);
+                }
+            });
         }
     }
 
@@ -81,12 +114,18 @@ public class ModEvents {
             com.omni.power.BlinkMark.clearMarksOn(player.getUUID());
             com.omni.power.StormCharge.clear(player);
             com.omni.power.EmberHeat.clear(player);
+            com.omni.power.ThunderWeapon.cleanup(player);
+            com.omni.power.WoodWhip.cleanup(player);
+            com.omni.power.SpectralArsenal.cleanup(player);
+            com.omni.power.WardenForm.applyPending(player);
             OmniLogic.observeLevel(player);
             OmniCapability.get(player).ifPresent(data -> {
                 OmniLogic.applyHealthBonus(player, data);
                 OmniLogic.applyPassives(player, data);
             });
             OmniLogic.sync(player);
+            // Thrown weapon flies back on respawn (floats if inv full).
+            com.omni.power.ThunderWeapon.onReturn(player);
         }
     }
 
@@ -154,6 +193,32 @@ public class ModEvents {
                 return;
             }
         }
+        // PvP ability scaling (v3.1.0): magic ability damage
+        // vs players x config (default 60%).
+        if (event.getEntity() instanceof ServerPlayer pvpVictim
+                && event.getSource().getEntity() instanceof ServerPlayer
+                && event.getSource().getEntity() != pvpVictim
+                && event.getSource().is(net.minecraft.world
+                        .damagesource.DamageTypes.MAGIC)) {
+            OmniCapability.get(pvpVictim).ifPresent(d ->
+                    d.lastPvpTick = pvpVictim.tickCount);
+            float scaled = com.omni.OmniConfig.pvpDamage(
+                    event.getAmount(), com.omni.OmniConfig.pvpScale());
+            // Single-hit cap: 35% of target max HP (PvP).
+            event.setAmount(Math.min(scaled,
+                    pvpVictim.getMaxHealth() * 0.35f));
+        }
+        // Voidwalker: fall damage halved (Stone = immune).
+        if (event.getEntity() instanceof ServerPlayer faller
+                && event.getSource().is(
+                        net.minecraft.world.damagesource.DamageTypes.FALL)) {
+            boolean[] isVoid = {false};
+            OmniCapability.get(faller).ifPresent(data ->
+                    isVoid[0] = data.powerId.equals("voidwalker"));
+            if (isVoid[0]) event.setAmount(
+                    com.omni.power.ConnectionPassives
+                            .voidFallDamage(event.getAmount()));
+        }
         // Warden tank + death-save (before anything else hurts).
         if (event.getEntity() instanceof ServerPlayer wardenVictim) {
             float reduced = com.omni.power.WardenForm.reduceDamage(
@@ -164,15 +229,31 @@ public class ModEvents {
                 return;
             }
         }
-        // Player taking damage
+        // Player taking damage: survive XP only from HOSTILE
+        // sources (mob/player), 5s cooldown - no cactus/fire/
+        // self farm (v3.1.0).
         if (event.getEntity() instanceof ServerPlayer player) {
-            // Awakening rolls in LivingDamageEvent below (final
-            // damage after armor). Surviving damage teaches mastery.
-            OmniCapability.get(player).ifPresent(data -> {
-                if (data.isAwakened()) {
-                    OmniLogic.gainMastery(player, 2); // learn by surviving
-                }
-            });
+            Entity src = event.getSource().getEntity();
+            boolean hostile = src != null && src != player
+                    && (src instanceof net.minecraft.world.entity.Mob
+                        || src instanceof ServerPlayer);
+            if (hostile) {
+                OmniCapability.get(player).ifPresent(data -> {
+                    long now = player.level().getGameTime();
+                    if (data.isAwakened() && com.omni.power.MasteryXp
+                            .canSurviveXp(now, data.lastSurviveXpTick)) {
+                        data.lastSurviveXpTick = now;
+                        OmniLogic.gainMastery(player,
+                                com.omni.power.MasteryXp.SURVIVE_XP);
+                    }
+                });
+            }
+        }
+        // Attacking breaks Shadow Veil.
+        if (event.getSource().getEntity() instanceof ServerPlayer atk
+                && event.getEntity() != atk) {
+            com.omni.power.ConnectionPassives.breakVeil(atk,
+                    "Shadow Veil broken - you attacked!");
         }
         // Player dealing ability damage (within 1 second of pressing R)
         Entity attacker = event.getSource().getEntity();
@@ -180,7 +261,14 @@ public class ModEvents {
             OmniCapability.get(player).ifPresent(data -> {
                 long now = player.level().getGameTime();
                 if (data.isAwakened() && now - data.lastAbilityTick <= 20) {
-                    OmniLogic.gainMastery(player, 3);
+                    // Per-CAST cap (v3.1.0): 4+2+1, then 0.
+                    if (data.hitXpCastTick != data.lastAbilityTick) {
+                        data.hitXpCastTick = data.lastAbilityTick;
+                        data.hitXpThisCast = 0;
+                    }
+                    int xp = com.omni.power.MasteryXp
+                            .hitXp(data.hitXpThisCast++);
+                    if (xp > 0) OmniLogic.gainMastery(player, xp);
                 }
             });
         }
@@ -225,7 +313,7 @@ public class ModEvents {
             // The roll happens exactly once per crossing.
             data.awakeningArmed = false;
             data.awakeningCooldownEnd = now
-                    + com.omni.power.Awakening.COOLDOWN_TICKS;
+                    + com.omni.OmniConfig.awakeningCooldownTicks();
             double chance = com.omni.power.Awakening
                     .chanceForAttempt(data.awakeningAttempts);
             boolean success = data.awakeningForceNext
@@ -266,8 +354,29 @@ public class ModEvents {
                 || attackerType == net.minecraft.world.entity.EntityType.WARDEN) {
             return com.omni.power.Awakening.Cause.WARDEN;
         }
-        if (deepDark || darkness) {
+        if (deepDark) {
             return com.omni.power.Awakening.Cause.DEEP_DARK;
+        }
+        // Spectral (v3.4.0): wither / soul fire / soul sand
+        // valley / soul blocks / darkness effect (outside the
+        // deep dark, which stays Warden). Checked BEFORE fire
+        // so soul fire does not become Emberheart.
+        var feet = player.level().getBlockState(player.blockPosition());
+        var below = player.level().getBlockState(
+                player.blockPosition().below());
+        boolean soulBlock = feet.is(net.minecraft.world.level.block.Blocks.SOUL_FIRE)
+                || feet.is(net.minecraft.world.level.block.Blocks.SOUL_SAND)
+                || feet.is(net.minecraft.world.level.block.Blocks.SOUL_SOIL)
+                || below.is(net.minecraft.world.level.block.Blocks.SOUL_SAND)
+                || below.is(net.minecraft.world.level.block.Blocks.SOUL_SOIL);
+        if (darkness || soulBlock
+                || player.level().getBiome(player.blockPosition())
+                        .is(net.minecraft.world.level.biome.Biomes.SOUL_SAND_VALLEY)
+                || source.is(net.minecraft.world.damagesource.DamageTypes.WITHER)
+                || player.hasEffect(net.minecraft.world.effect.MobEffects.WITHER)
+                || attackerType == net.minecraft.world.entity.EntityType.WITHER
+                || attackerType == net.minecraft.world.entity.EntityType.WITHER_SKELETON) {
+            return com.omni.power.Awakening.Cause.SOUL;
         }
         if (source.is(net.minecraft.tags.DamageTypeTags.IS_FIRE)
                 || player.isInLava() || player.isOnFire()
@@ -324,8 +433,7 @@ public class ModEvents {
                 || attackerType == net.minecraft.world.entity.EntityType.WITCH) {
             return com.omni.power.Awakening.Cause.POISON;
         }
-        if (source.is(net.minecraft.world.damagesource.DamageTypes.WITHER)
-                || source.is(net.minecraft.world.damagesource.DamageTypes.MAGIC)
+        if (source.is(net.minecraft.world.damagesource.DamageTypes.MAGIC)
                 || source.is(net.minecraft.world.damagesource.DamageTypes.INDIRECT_MAGIC)
                 || attackerType == net.minecraft.world.entity.EntityType.EVOKER
                 || attackerType == net.minecraft.world.entity.EntityType.VEX) {
@@ -355,13 +463,47 @@ public class ModEvents {
             com.omni.power.BoulderThrow.release(dead);
             com.omni.power.WardenForm.cleanup(dead);
             com.omni.power.BlinkMark.cleanup(dead);
+            com.omni.power.ThunderWeapon.cleanup(dead);
+            com.omni.power.WoodWhip.cleanup(dead);
+            com.omni.power.SpectralArsenal.cleanup(dead);
         }
         // A marked mob/player died: marks on it are gone.
         com.omni.power.BlinkMark.clearMarksOn(event.getEntity().getUUID());
         Entity killer = event.getSource().getEntity();
         if (killer instanceof ServerPlayer player && event.getEntity() != player) {
             OmniLogic.gainCharXp(player, 15);
-            OmniLogic.gainMastery(player, 8);
+            // Boss kill: +1 respec token (stat points come
+            // from level/mastery distribution, 110 total).
+            {
+                var bt = event.getEntity().getType();
+                boolean isBoss = bt == net.minecraft.world.entity.EntityType.WARDEN
+                        || bt == net.minecraft.world.entity.EntityType.WITHER
+                        || bt == net.minecraft.world.entity.EntityType.ENDER_DRAGON
+                        || bt == net.minecraft.world.entity.EntityType.ELDER_GUARDIAN;
+                if (isBoss) {
+                    OmniCapability.get(player).ifPresent(d -> {
+                        d.respecTokens++;
+                        player.sendSystemMessage(net.minecraft.network.chat
+                                .Component.literal("Boss slain: +1 respec token ("
+                                        + d.respecTokens + ")")
+                                .withStyle(net.minecraft.ChatFormatting.GOLD,
+                                        net.minecraft.ChatFormatting.BOLD));
+                        OmniLogic.sync(player);
+                    });
+                }
+            }
+            // Kill XP scales with mob strength (v3.1.0).
+            var deadType = event.getEntity().getType();
+            boolean boss = deadType
+                    == net.minecraft.world.entity.EntityType.WARDEN
+                    || deadType == net.minecraft.world.entity
+                            .EntityType.ENDER_DRAGON
+                    || deadType == net.minecraft.world.entity
+                            .EntityType.WITHER;
+            float maxHp = event.getEntity().getMaxHealth();
+            OmniLogic.gainMastery(player, com.omni.power.MasteryXp
+                    .killXp(maxHp, boss,
+                            event.getEntity() instanceof ServerPlayer));
             // Healing quest (v2.0.0): 3 Witches + 2 Iron Golems.
             boolean witch = event.getEntity().getType()
                     == net.minecraft.world.entity.EntityType.WITCH;
@@ -409,7 +551,20 @@ public class ModEvents {
         if (event.phase != TickEvent.Phase.END) return;
         if (!(event.player instanceof ServerPlayer player)) return;
         trackDoubleSneak(player);
+        com.omni.power.WoodWhip.tick(player);
+        com.omni.power.SpectralArsenal.tick(player);
+        com.omni.power.ThunderWeapon.tick(player);
         OmniCapability.get(player).ifPresent(data -> {
+            OmniLogic.healChannelTick(player, data);
+            // Regen stat passive HP regen (in-combat 50%).
+            if (data.statRegen > 0 && player.isAlive()
+                    && player.getHealth() < player.getMaxHealth()) {
+                boolean combat = player.tickCount
+                        - player.getLastHurtByMobTimestamp() < 100
+                        || player.tickCount - data.lastPvpTick < 100;
+                player.heal(data.regenHpPerSecond() / 20f
+                        * (combat ? 0.5f : 1f));
+            }
             if (!data.isAwakened()) {
                 // Awakening re-arm: healed back above 6 HP since
                 // the last roll -> next crossing may roll again.
@@ -418,20 +573,31 @@ public class ModEvents {
                     data.awakeningArmed = true;
                 }
                 // No power yet: stamina still regens (healing), level mirrors.
-                if (data.stamina < data.maxStamina()) {
-                    data.stamina = Math.min(data.maxStamina(),
-                            data.stamina + data.staminaRegenPerSecond() / 20f);
-                    if ((player.tickCount + player.getId()) % 10 == 0) OmniLogic.sync(player);
+                if (data.stamina != data.maxStamina()) {
+                    data.stamina = OmniData.regenTick(data.stamina,
+                            data.maxStamina(),
+                            data.staminaRegenPerSecond());
+                    // Sync on the tick it FILLS too, else the
+                    // client bar sticks at 98/100 forever.
+                    if (data.stamina >= data.maxStamina()
+                            || (player.tickCount + player.getId()) % 10 == 0) {
+                        OmniLogic.sync(player);
+                    }
                 }
                 if ((player.tickCount + player.getId()) % 20 == 0) OmniLogic.observeLevel(player);
                 return;
             }
             int mastery = data.masteryLevel(data.powerId);
             float max = data.maxStamina();
-            if (data.stamina < max) {
-                data.stamina = Math.min(max,
-                        data.stamina + data.effectiveRegenPerSecond(mastery) / 20f);
-                if ((player.tickCount + player.getId()) % 10 == 0) OmniLogic.sync(player);
+            if (data.stamina != max) {
+                if (!data.healChanneling) data.stamina = OmniData.regenTick(data.stamina, max,
+                        data.effectiveRegenPerSecond(mastery));
+                // v3.3.0 fix: always sync the tick stamina
+                // reaches full (bar never showed 100 before).
+                if (data.stamina >= max
+                        || (player.tickCount + player.getId()) % 10 == 0) {
+                    OmniLogic.sync(player);
+                }
             }
             com.omni.power.WardenForm.playerTick(player, data);
             // Storm redstone connection / Emberheart furnace
@@ -463,6 +629,21 @@ public class ModEvents {
             if (data.powerId.equals("wood")) {
                 player.removeEffect(
                         net.minecraft.world.effect.MobEffects.POISON);
+                // Root Drink: +1 hunger/2s in water/rain.
+                if ((player.tickCount + player.getId()) % 40 == 0) {
+                    com.omni.power.impl.WoodPower.rootDrinkTick(player);
+                }
+            }
+            // Connection passives v3.1.0: Frostwalker (every
+            // 2 ticks) + Voidwalker Unseen (every 10 ticks).
+            if (data.powerId.equals("frost")
+                    && (player.tickCount + player.getId()) % 2 == 0) {
+                com.omni.power.ConnectionPassives.frostTick(player);
+            }
+            if (data.powerId.equals("voidwalker")
+                    && (player.tickCount + player.getId()) % 10 == 0) {
+                com.omni.power.ConnectionPassives.voidTick(player);
+                com.omni.power.ConnectionPassives.veilTick(player);
             }
             // Refresh M40 passive effects once a second.
             if ((player.tickCount + player.getId()) % 20 == 0) OmniLogic.applyPassives(player, data);
@@ -482,14 +663,40 @@ public class ModEvents {
             WAS_SNEAKING = new java.util.HashMap<>();
     private static final java.util.Map<java.util.UUID, Long>
             LAST_SNEAK_START = new java.util.HashMap<>();
+    private static final java.util.Map<java.util.UUID, Long>
+            SNEAK_HELD_SINCE = new java.util.HashMap<>();
+    private static final java.util.Map<java.util.UUID, Long>
+            LAST_SNEAK_TAP_END = new java.util.HashMap<>();
+
+    /** Connection-passive use XP: +5, shared 60s cooldown. */
+    public static void passiveXp(ServerPlayer player,
+            com.omni.capability.OmniData data) {
+        long now = player.level().getGameTime();
+        if (data.isAwakened() && com.omni.power.MasteryXp
+                .canPassiveXp(now, data.lastPassiveXpTick)) {
+            data.lastPassiveXpTick = now;
+            OmniLogic.gainMastery(player,
+                    com.omni.power.MasteryXp.PASSIVE_XP);
+        }
+    }
 
     private static void trackDoubleSneak(ServerPlayer player) {
         boolean sneaking = player.isShiftKeyDown();
         boolean was = WAS_SNEAKING.getOrDefault(
                 player.getUUID(), false);
         WAS_SNEAKING.put(player.getUUID(), sneaking);
-        if (!sneaking || was) return; // only sneak STARTS
         long now = player.level().getGameTime();
+        if (!sneaking && was) {
+            // Sneak released: was it a short TAP (<=6 ticks)?
+            long since = SNEAK_HELD_SINCE.getOrDefault(
+                    player.getUUID(), -1L);
+            if (since >= 0 && now - since <= 6) {
+                LAST_SNEAK_TAP_END.put(player.getUUID(), now);
+            }
+            return;
+        }
+        if (!sneaking || was) return; // only sneak STARTS
+        SNEAK_HELD_SINCE.put(player.getUUID(), now);
         long last = LAST_SNEAK_START.getOrDefault(
                 player.getUUID(), -1L);
         boolean connected = com.omni.power.StormCharge
@@ -500,9 +707,34 @@ public class ModEvents {
             com.omni.power.StormCharge.disconnect(player);
             com.omni.power.EmberHeat.disconnect(player);
             LAST_SNEAK_START.put(player.getUUID(), -1L);
-        } else {
-            LAST_SNEAK_START.put(player.getUUID(), now);
+            return;
         }
+        // Spectral Soul Sword toggle: double TAP (two short
+        // sneak taps, second start within 0.4s of first start).
+        // Spectral only - Warden pulse / Wood sneak casts /
+        // Storm-Ember connection are other powers, no conflict.
+        // Guards: not while using item, not right after a
+        // sneak-cast ability (lastAbilityTick), hold != tap.
+        boolean[] isSpectral = {false};
+        long[] lastCast = {-1000};
+        OmniCapability.get(player).ifPresent(d -> {
+            isSpectral[0] = "spectral".equals(d.powerId);
+            lastCast[0] = d.lastAbilityTick;
+        });
+        long lastTapEnd = LAST_SNEAK_TAP_END.getOrDefault(
+                player.getUUID(), -1L);
+        if (isSpectral[0]
+                && com.omni.power.DoubleSneak.isDouble(last, now,
+                        com.omni.power.DoubleSneak.SWORD_WINDOW_TICKS)
+                && lastTapEnd > last
+                && now - lastCast[0] > 10
+                && !player.isUsingItem()) {
+            com.omni.power.SpectralArsenal.toggleSword(player);
+            LAST_SNEAK_START.put(player.getUUID(), -1L);
+            LAST_SNEAK_TAP_END.put(player.getUUID(), -1L);
+            return;
+        }
+        LAST_SNEAK_START.put(player.getUUID(), now);
     }
 
     /** Stonefist: sneak + jump aiming at earth = earth sinks. */
@@ -515,8 +747,25 @@ public class ModEvents {
         OmniCapability.get(player).ifPresent(data -> {
             if (data.powerId.equals("stonefist")) {
                 com.omni.power.EarthSink.trySink(player, data);
+                passiveXp(player, data);
             }
         });
+    }
+
+    /** Sneak+attack (left click) your own Wood Build piece
+     *  dismantles it for a partial stamina refund. */
+    @SubscribeEvent
+    public static void leftClickBlock(
+            PlayerInteractEvent.LeftClickBlock event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        if (!player.isShiftKeyDown()) return;
+        boolean[] wood = {false};
+        OmniCapability.get(player)
+                .ifPresent(d -> wood[0] = d.powerId.equals("wood"));
+        if (!wood[0]) return;
+        if (com.omni.power.WoodBuild.dismantle(player, event.getPos())) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent
@@ -541,20 +790,29 @@ public class ModEvents {
                 com.omni.power.StormCharge.connect(player, pos);
                 handled = true;
             } else if (data.powerId.equals("emberheart")) {
+                // Toggle: lit -> extinguish, unlit -> light.
                 if (com.omni.power.EmberHeat.isFurnace(state)) {
-                    com.omni.power.EmberHeat.connect(player, pos);
+                    if (!com.omni.power.EmberHeat
+                            .extinguishFurnace(player, pos)) {
+                        com.omni.power.EmberHeat.connect(player, pos);
+                    }
                     handled = true;
                 } else if (com.omni.power.EmberHeat
                         .isLightable(state)) {
                     handled = com.omni.power.EmberHeat
-                            .light(player, pos);
+                            .toggleLight(player, pos);
                 } else if (state.getBlock() instanceof
                         net.minecraft.world.level.block.TntBlock) {
                     com.omni.power.EmberHeat.igniteTnt(player, pos);
                     handled = true;
+                } else {
+                    // Aimed fire block in front of a solid block.
+                    handled = com.omni.power.EmberHeat
+                            .extinguishAimed(player);
                 }
             }
             if (handled) {
+                passiveXp(player, data);
                 event.setCanceled(true);
                 event.setCancellationResult(
                         net.minecraft.world.InteractionResult.SUCCESS);
@@ -575,6 +833,7 @@ public class ModEvents {
             com.omni.power.VoidGrab.tick();
             com.omni.power.BoulderThrow.tick();
             com.omni.power.BlinkMark.tick();
+            com.omni.power.ConnectionPassives.tickMelt();
             if (net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer() != null) {
                 com.omni.power.WardenForm.tick(
                         net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer());
@@ -592,6 +851,11 @@ public class ModEvents {
             com.omni.power.BlinkMark.clearMarksOn(player.getUUID());
             com.omni.power.StormCharge.clear(player);
             com.omni.power.EmberHeat.clear(player);
+            com.omni.power.ThunderWeapon.cleanup(player);
+            com.omni.power.WoodWhip.cleanup(player);
+            com.omni.power.SpectralArsenal.cleanup(player);
+            WAS_SNEAKING.remove(player.getUUID());
+            LAST_SNEAK_START.remove(player.getUUID());
         }
     }
 
@@ -604,6 +868,12 @@ public class ModEvents {
             com.omni.power.BlinkMark.clearMarksOn(player.getUUID());
             com.omni.power.StormCharge.clear(player);
             com.omni.power.EmberHeat.clear(player);
+            com.omni.power.WardenForm.cleanup(player);
+            com.omni.power.WardenForm.applyPending(player);
+            com.omni.power.ThunderWeapon.cleanup(player);
+            com.omni.power.WoodWhip.cleanup(player);
+            com.omni.power.SpectralArsenal.cleanup(player);
+            com.omni.power.ThunderWeapon.onReturn(player);
         }
     }
 
@@ -613,6 +883,34 @@ public class ModEvents {
         if (event.getTarget() instanceof ServerPlayer owner
                 && event.getEntity() instanceof ServerPlayer viewer) {
             com.omni.power.WardenForm.sendFormTo(owner, viewer);
+        }
+    }
+
+    /** Voidwalker Unseen: mobs can't acquire you in darkness. */
+    @SubscribeEvent
+    public static void changeTarget(
+            net.minecraftforge.event.entity.living
+                    .LivingChangeTargetEvent event) {
+        if (event.getNewTarget() instanceof ServerPlayer player
+                && event.getEntity() instanceof
+                        net.minecraft.world.entity.Mob mob) {
+            boolean[] isVoid = {false};
+            OmniCapability.get(player).ifPresent(data ->
+                    isVoid[0] = data.powerId.equals("voidwalker"));
+            if (isVoid[0] && com.omni.power.ConnectionPassives
+                    .blocksTarget(mob, player)) {
+                event.setNewTarget(null);
+            }
+        }
+    }
+
+    /** Temp blocks left by a restart restore on level load. */
+    @SubscribeEvent
+    public static void levelLoad(
+            net.minecraftforge.event.level.LevelEvent.Load event) {
+        if (event.getLevel() instanceof
+                net.minecraft.server.level.ServerLevel level) {
+            com.omni.power.TempBlocks.restoreAll(level);
         }
     }
 

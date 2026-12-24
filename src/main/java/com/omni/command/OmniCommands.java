@@ -108,7 +108,11 @@ public class OmniCommands {
             CommandSourceStack, String> powerArgNode() {
         return Commands.argument("power", StringArgumentType.word())
                 .suggests((ctx, b) -> {
-                    Powers.all().forEach(p -> b.suggest(p.id()));
+                    Powers.all().forEach(p -> {
+                        b.suggest(p.id());
+                        b.suggest(p.displayName().toLowerCase()
+                                .replace(" ", ""));
+                    });
                     return b.buildFuture();
                 });
     }
@@ -148,6 +152,7 @@ public class OmniCommands {
             {"/omni awakening force [player]", "next roll succeeds (admin)"},
             {"/omni heal unlock [player]", "complete heal quest (admin)"},
             {"/omni meteor reset [player]", "clear Meteor cooldown (admin)"},
+            {"/omni cleanup [player]", "merge duplicate thrown weapons (admin)"},
             {"/omni reset [player]", "wipe Omni data, confirm (admin)"},
         };
         for (String[] l : lines) {
@@ -165,8 +170,10 @@ public class OmniCommands {
         OmniCapability.get(p).ifPresent(data -> {
             Power power = Powers.byId(data.powerId);
             var src = ctx.getSource();
+            // Mode on the FIRST line too (RCON/scripts read it).
             src.sendSuccess(() -> tag().append(Component.literal(
-                    p.getGameProfile().getName())
+                    p.getGameProfile().getName() + " \u00b7 "
+                            + (data.battleMode ? "BATTLE" : "NORMAL"))
                     .withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD)), false);
             src.sendSuccess(() -> Component.literal("  Main Power: "
                     + (power != null ? power.displayName() + " M"
@@ -241,6 +248,19 @@ public class OmniCommands {
                         + (d.powerId.isEmpty() ? "none" : d.powerId))
                         .withStyle(ChatFormatting.GREEN)), false));
         return 1;
+    }
+
+    /** Admin: /omni slot [player] <1-5> select move slot. */
+    private static int slotCmd(CommandContext<CommandSourceStack> ctx)
+            throws CommandSyntaxException {
+        ServerPlayer p = target(ctx);
+        int n = IntegerArgumentType.getInteger(ctx, "amount");
+        OmniCapability.get(p).ifPresent(d -> {
+            d.selectedSlot = Math.max(0, Math.min(4, n - 1));
+            OmniLogic.sync(p);
+        });
+        return ok(ctx, p.getGameProfile().getName()
+                + " move slot " + n + " selected.");
     }
 
     private static int mastery(CommandContext<CommandSourceStack> ctx,
@@ -362,6 +382,19 @@ public class OmniCommands {
                 + p.getGameProfile().getName() + ".");
     }
 
+    /** /omni cleanup [player]: merge duplicate thrown-weapon
+     *  copies (extra thunder entities / owed stacks) into one.
+     *  Does not delete normal inventory or dropped items. */
+    private static int cleanupCmd(CommandContext<CommandSourceStack> ctx)
+            throws CommandSyntaxException {
+        ServerPlayer p = target(ctx);
+        int removed = com.omni.power.ThunderWeapon.dedupe(p);
+        return ok(ctx, "Cleanup for " + p.getGameProfile().getName()
+                + ": removed " + removed
+                + " duplicate thrown-weapon cop"
+                + (removed == 1 ? "y." : "ies."));
+    }
+
     private static int resetAsk(CommandContext<CommandSourceStack> ctx)
             throws CommandSyntaxException {
         ServerPlayer p = target(ctx);
@@ -412,6 +445,24 @@ public class OmniCommands {
         dispatcher.register(Commands.literal("omni")
                 .executes(OmniCommands::help)
                 .then(Commands.literal("help").executes(OmniCommands::help))
+                .then(Commands.literal("respec")
+                        .executes(ctx -> {
+                            ctx.getSource().sendSuccess(() -> tag().append(
+                                    Component.literal("Free respec refunds ALL spent stat points. Type ")
+                                            .withStyle(ChatFormatting.YELLOW)
+                                            .append(Component.literal("/omni respec confirm")
+                                                    .withStyle(st -> st.withColor(ChatFormatting.GOLD)
+                                                            .withClickEvent(new ClickEvent(
+                                                                    ClickEvent.Action.RUN_COMMAND,
+                                                                    "/omni respec confirm"))))), false);
+                            return 1;
+                        })
+                        .then(Commands.literal("confirm")
+                                .executes(ctx -> {
+                                    ServerPlayer self = target(ctx);
+                                    OmniLogic.respec(self);
+                                    return 1;
+                                })))
                 .then(Commands.literal("info")
                         .executes(OmniCommands::info)
                         .then(Commands.argument("player", EntityArgument.player())
@@ -437,6 +488,14 @@ public class OmniCommands {
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .then(powerArgNode()
                                                 .executes(OmniCommands::powerRemove)))))
+                .then(Commands.literal("slot").requires(OmniCommands::canUse)
+                        .then(Commands.argument("amount",
+                                IntegerArgumentType.integer(1, 5))
+                                .executes(OmniCommands::slotCmd))
+                        .then(Commands.argument("player", EntityArgument.player())
+                                .then(Commands.argument("amount",
+                                        IntegerArgumentType.integer(1, 5))
+                                        .executes(OmniCommands::slotCmd))))
                 // ----- admin: mastery -----
                 .then(Commands.literal("mastery").requires(OmniCommands::canUse)
                         .then(Commands.literal("set")
@@ -518,6 +577,10 @@ public class OmniCommands {
                                 .executes(OmniCommands::resetAsk)
                                 .then(Commands.literal("confirm")
                                         .executes(OmniCommands::resetDo))))
+                .then(Commands.literal("cleanup").requires(OmniCommands::canUse)
+                        .executes(OmniCommands::cleanupCmd)
+                        .then(Commands.argument("player", EntityArgument.player())
+                                .executes(OmniCommands::cleanupCmd)))
                 .then(Commands.literal("reload").requires(OmniCommands::canUse)
                         .executes(c -> ok(c,
                                 "Omni has no config file yet - nothing to reload.")))

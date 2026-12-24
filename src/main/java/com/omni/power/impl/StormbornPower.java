@@ -25,7 +25,7 @@ import java.util.concurrent.ThreadLocalRandom;
  *  (minority, never a swarm). */
 public class StormbornPower implements Power {
     @Override public String id() { return "stormborn"; }
-    @Override public String displayName() { return "Storm"; }
+    @Override public String displayName() { return "TEMPEST"; }
     @Override public String description() { return "The sky answers when you call."; }
     @Override public int color() { return 0x2EA6FF; }
     @Override public net.minecraft.core.particles.ParticleOptions auraParticle() {
@@ -98,54 +98,30 @@ public class StormbornPower implements Power {
     public List<Ability> abilities() {
         return List.of(
             // Slot 0 - mastery 0. Sky flash + shake for the caster.
-            new Ability("Lightning Strike", 20f, 0, "Call lightning down where you are looking.", CastType.SKY, (player, scale, mastery) -> {
+            new Ability("Lightning Strike", 12f, 0, "Call lightning down where you are looking.", CastType.SKY, (player, scale, mastery) -> {
                 int tier = Fx.tier(mastery);
-                strike(player, AbilityUtil.targetBlock(player, 32), tier);
+                strike(player, AbilityUtil.groundSnap(player, AbilityUtil.targetBlock(player, 32), 28), tier);
                 Fx.shake(player, 0.55f, 3f, 8);
                 // Bonus ability damage on top of the bolt itself.
                 LivingEntity target = AbilityUtil.targetEntity(player, 32);
                 if (target != null) AbilityUtil.hurt(player, target, 2.5f * scale);
             }),
-            // Slot 1 - mastery 15. Electric aura: arcs, orbiting sparks,
-            // ground ring pulses while the buff lasts.
-            new Ability("Static Surge", 15f, 15, "Surge with static: run faster and jump higher.", CastType.BUFF, false, (player, scale, mastery) -> {
-                if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
-                player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 160, 2));
-                player.addEffect(new MobEffectInstance(MobEffects.JUMP, 160, 1));
-                Fx.flash(level, player.position().add(0, 1.2, 0), 0x2EA6FF, tier);
-                Fx.burst(level, ParticleTypes.ELECTRIC_SPARK,
-                        player.position().add(0, 1, 0), Fx.n(80, tier), 0.65, 0.16);
-                Fx.burst(level, Fx.dust(0x9BE7FF, 1.8f),
-                        player.position().add(0, 1, 0), Fx.n(30, tier), 0.6, 0.1);
-                Fx.expandingRing(level, ParticleTypes.ELECTRIC_SPARK,
-                        player.position().add(0, 0.2, 0), 0.3, 2.0, 6, 1);
-                Fx.branches(level, ParticleTypes.ELECTRIC_SPARK,
-                        player.position().add(0, 0.1, 0), 2.4, 6);
-                Fx.vortex(level, ParticleTypes.ELECTRIC_SPARK, Fx.dust(0x2EA6FF, 1.6f),
-                        player.position(), 0.9, 2.4, 2, 12);
-                Fx.aura(player, ParticleTypes.ELECTRIC_SPARK, 160, 2, Fx.n(7, tier));
-                Fx.aura(player, ParticleTypes.END_ROD, 160, 6, Fx.n(3, tier));
-                Fx.aura(player, Fx.dust(0x9BE7FF, 1.4f), 160, 4, Fx.n(3, tier));
-                Fx.aura(player, Fx.dust(0xA855F7, 1.2f), 160, 8, Fx.n(2, tier));
-                // Ground ring pulse every second while surging.
-                Fx.repeat(level, 20, 8, step -> {
-                    if (player.isAlive()) Fx.expandingRing(level,
-                            ParticleTypes.ELECTRIC_SPARK,
-                            player.position().add(0, 0.15, 0), 0.4, 1.7, 5, 1);
-                });
-                Fx.shake(player, 0.3f, 5f, 10);
-                AbilityUtil.sound(player, SoundEvents.LIGHTNING_BOLT_THUNDER, 0.6f, 1.8f);
-                Fx.schedule(level, 6, () -> AbilityUtil.sound(player,
-                        SoundEvents.TRIDENT_THUNDER, 0.5f, 1.6f));
+            // Slot 1 - mastery 15. THUNDER WEAPON THROW
+            // (v3.5.0): throws the item in your main hand
+            // wrapped in thunder (empty hand = summoned
+            // thunder axe). Cast again = free recall.
+            new Ability("Thunder Weapon Throw", 15f, 15, "Throw your held weapon in thunder: smashes blocks and enemies, then returns to your hand. Empty hand summons a thunder axe. Cast again to recall.", CastType.THROW, (player, scale, mastery) -> {
+                if (!com.omni.power.ThunderWeapon.throwHeld(player, scale, mastery)) {
+                    com.omni.event.OmniLogic.refundLastCost(player);
+                }
             }),
             // Slot 2 - mastery 35. Lightning that jumps enemy to enemy.
-            new Ability("Chain Lightning", 30f, 35, "Lightning arcs from enemy to enemy.", CastType.PUSH, (player, scale, mastery) -> {
+            new Ability("Chain Lightning", 20f, 35, "Lightning arcs from enemy to enemy.", CastType.PUSH, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 LivingEntity first = AbilityUtil.targetEntity(player, 28);
                 if (first == null) {
-                    strike(player, AbilityUtil.targetBlock(player, 28), tier);
+                    strike(player, AbilityUtil.groundSnap(player, AbilityUtil.targetBlock(player, 28), 24), tier);
                     return;
                 }
                 java.util.Set<LivingEntity> hit = new java.util.HashSet<>();
@@ -157,7 +133,7 @@ public class StormbornPower implements Power {
                     Vec3 to = target.position().add(0, 1.0, 0);
                     Vec3 start = from;
                     int delay = jump * 3;
-                    float dmg = (float) (6.5f * scale * Math.pow(0.8, jump));
+                    float dmg = (float) (7.5f * scale * Math.pow(0.8, jump));
                     Fx.schedule(level, delay, () -> {
                         // Jagged arc: 3 segments with random offsets.
                         Vec3 prev = start;
@@ -196,9 +172,14 @@ public class StormbornPower implements Power {
             }),
             // Slot 3 - mastery 60. Become the lightning: blinding dash
             // that shocks everything you pass through.
-            new Ability("Thunder Dash", 35f, 60, "Dash as living lightning, shocking enemies you pass.", CastType.SPIN, (player, scale, mastery) -> {
+            // violent=false: usable in NORMAL mode too (v3.6.3
+            // owner) - shorter dash, NO damage; Battle = full
+            // dash + shock damage. Same stamina 30 / cooldown.
+            new Ability("Thunder Dash", 30f, 60, "Dash as living lightning, shocking enemies you pass. Normal mode: shorter dash, no damage.", CastType.SPIN, false, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
+                boolean battle = com.omni.capability.OmniCapability
+                        .get(player).map(d -> d.battleMode).orElse(true);
                 Vec3 look = player.getLookAngle();
                 Vec3 from = player.position();
                 Fx.flash(level, from.add(0, 1.2, 0), 0x2EA6FF, tier);
@@ -206,15 +187,19 @@ public class StormbornPower implements Power {
                         Fx.n(70, tier), 0.6, 0.16);
                 Fx.branches(level, ParticleTypes.ELECTRIC_SPARK,
                         from.add(0, 0.1, 0), 3.0, 8);
-                player.setDeltaMovement(look.x * 2.3, Math.max(0.3, look.y * 1.4), look.z * 2.3);
+                double dashSpeed = battle ? 2.3 : 1.45;
+                player.setDeltaMovement(look.x * dashSpeed,
+                        Math.max(0.3, look.y * (battle ? 1.4 : 0.9)),
+                        look.z * dashSpeed);
                 player.hurtMarked = true;
                 Fx.shake(player, 0.35f, 10f, 12);
                 Fx.afterimage(player, Fx.dust(0x9BE7FF, 1.8f), 16);
                 Fx.aura(player, Fx.dust(0xA855F7, 1.3f), 16, 3, Fx.n(2, tier));
                 Fx.aura(player, ParticleTypes.ELECTRIC_SPARK, 18, 1, Fx.n(11, tier));
                 Fx.aura(player, ParticleTypes.END_ROD, 18, 2, Fx.n(4, tier));
-                // Shock enemies along the dash path.
-                Fx.repeat(level, 2, 7, step -> {
+                // Shock enemies along the dash path (Battle
+                // only - Normal dash deals no damage).
+                if (battle) Fx.repeat(level, 2, 7, step -> {
                     if (!player.isAlive()) return;
                     for (LivingEntity e : AbilityUtil.nearby(player, player.position(), 2.2)) {
                         AbilityUtil.hurt(player, e, 5f * scale);
@@ -242,10 +227,10 @@ public class StormbornPower implements Power {
             // Slot 4 - mastery 85. ULT: charge-up (sparks gather, sky
             // crackles), then a storm of staggered strikes + spark rain
             // + branching ground electricity + repeated shake.
-            new Ability("Tempest", 55f, 85, "Summon a storm of lightning strikes around a point. Ult: destroys blocks.", CastType.SKY, (player, scale, mastery) -> {
+            new Ability("Tempest", 40f, 85, "Summon a storm of lightning strikes around a point. Ult: destroys blocks.", CastType.SKY, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
-                BlockPos center = AbilityUtil.targetBlock(player, 32);
+                BlockPos center = AbilityUtil.groundSnap(player, AbilityUtil.targetBlock(player, 32), 28);
                 Fx.charge(player, ParticleTypes.ELECTRIC_SPARK,
                         Fx.dust(0x2EA6FF, 1.8f), 8, 3.4 * Fx.sizeMul(tier));
                 AbilityUtil.sound(player, SoundEvents.LIGHTNING_BOLT_THUNDER, 0.5f, 1.9f);
@@ -257,7 +242,9 @@ public class StormbornPower implements Power {
                     // shallow crater at each strike point on the
                     // surface, nothing between strikes.
                     com.omni.power.UltDestruction.destroyEllipsoid(level,
-                            center.getCenter(), 2.4, 1.2, 0x2EA6FF, true);
+                            center.getCenter(),
+                            com.omni.power.UltDestruction.TEMPEST_MAIN,
+                            0x2EA6FF, true);
                     Fx.shake(player, 1.3f, 5f, 14);
                     int extra = 8 + tier + (mastery >= 100 ? 6 : 0); // capstone: bigger storm
                     for (int i = 0; i < extra; i++) {
@@ -271,7 +258,8 @@ public class StormbornPower implements Power {
                         Fx.schedule(level, 3 + i * 3, () -> {
                             strike(player, at, tier);
                             com.omni.power.UltDestruction.destroyEllipsoid(
-                                    level, at.getCenter(), 1.3, 0.8,
+                                    level, at.getCenter(),
+                                    com.omni.power.UltDestruction.TEMPEST_EXTRA,
                                     0x2EA6FF, true);
                             Fx.shake(player, 0.45f, 2f, 7);
                         });
@@ -295,7 +283,7 @@ public class StormbornPower implements Power {
                     Fx.afterglow(level, Fx.dust(0xA855F7, 1.4f),
                             center.getCenter(), 5.0, 60, Fx.n(2, tier));
                     for (LivingEntity e : AbilityUtil.nearby(player, center.getCenter(), 9)) {
-                        AbilityUtil.hurt(player, e, 4f * scale);
+                        AbilityUtil.hurt(player, e, 7f * scale); // Tempest ult + bolts
                     }
                 });
             })

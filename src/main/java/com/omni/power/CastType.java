@@ -39,7 +39,12 @@ public enum CastType {
     SPIN(14),    // dash: arms swept back like wings
     SKY(20),     // one arm to the sky, call it down
     ROAR(20),    // arms back, chest out, head-back roar
-    GROW(24);    // v3.0 Wood ult: arms low, rise like a growing tree
+    GROW(24),    // v3.0 Wood ult: arms low, rise like a growing tree
+    THROW(16),   // v3.5 right-arm throw (owner reference): windup
+                 // shoulder-height elbow bent, quick forward
+                 // release, follow-through down; body subtle
+    CATCH(14);   // v3.5 right-arm catch: extend palm open, grab
+                 // snap, pull to chest, slight torso recoil
 
     /** Total animation length in ticks (20 ticks = 1 second). */
     public final int durationTicks;

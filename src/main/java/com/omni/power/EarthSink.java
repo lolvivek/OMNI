@@ -182,6 +182,12 @@ public final class EarthSink {
         if (!(player.level() instanceof ServerLevel level)) return;
         if (!level.getGameRules().getBoolean(
                 GameRules.RULE_MOBGRIEFING)) return;
+        // Spawn protection: no earth sinking near world spawn.
+        var spawnPos = level.getSharedSpawnPos();
+        if (com.omni.OmniConfig.inSpawnProtection(
+                player.getX(), player.getZ(),
+                spawnPos.getX(), spawnPos.getZ(),
+                com.omni.OmniConfig.spawnProtection())) return;
         long now = level.getGameTime();
         Mode mode = modeForPitch(player.getXRot());
         long cooldown = mode == Mode.TUNNEL
@@ -248,6 +254,8 @@ public final class EarthSink {
         for (BlockPos pos : targets) {
             removedPos.add(pos);
             removedState.add(level.getBlockState(pos));
+            TempBlocks.register(level, pos,
+                    level.getBlockState(pos));
             topY = Math.max(topY, pos.getY());
         }
         final int restoreTopY = topY;
@@ -314,6 +322,7 @@ public final class EarthSink {
             }
             BlockState current = level.getBlockState(pos);
             if (!current.isAir() && !current.canBeReplaced()) {
+                TempBlocks.unregister(level, pos);
                 continue; // someone built here - leave it
             }
             var occupants = level.getEntities(
@@ -336,6 +345,7 @@ public final class EarthSink {
                 continue;
             }
             level.setBlock(pos, states.get(i), 3);
+            TempBlocks.unregister(level, pos);
             level.sendParticles(new BlockParticleOption(
                     ParticleTypes.BLOCK, states.get(i)),
                     pos.getX() + 0.5, pos.getY() + 0.5,

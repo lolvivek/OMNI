@@ -1,0 +1,255 @@
+{
+ "format_version": "1.8.0",
+ "animations": {
+  "stone_skin": {
+   "loop": false,
+   "animation_length": 0.6,
+   "bones": {
+    "body": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.12,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -5.73,
+        -0.0,
+        0
+       ]
+      },
+      {
+       "time": 0.3,
+       "interpolation": "catmullrom",
+       "rotation": [
+        14.32,
+        0.0,
+        0
+       ]
+      },
+      {
+       "time": 0.6,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "head": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.3,
+       "interpolation": "catmullrom",
+       "rotation": [
+        7.16,
+        -0.0,
+        0
+       ]
+      },
+      {
+       "time": 0.6,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "rightArm": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.21,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -94.5,
+        0,
+        -15
+       ]
+      },
+      {
+       "time": 0.36,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -157.5,
+        0,
+        -30
+       ]
+      },
+      {
+       "time": 0.6,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "leftArm": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.21,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -63.0,
+        0,
+        20
+       ]
+      },
+      {
+       "time": 0.36,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -126.0,
+        0,
+        35
+       ]
+      },
+      {
+       "time": 0.6,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "rightLeg": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.3,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -32.0,
+        0,
+        -6
+       ]
+      },
+      {
+       "time": 0.6,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "leftLeg": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.3,
+       "interpolation": "catmullrom",
+       "rotation": [
+        25.0,
+        0,
+        6
+       ]
+      },
+      {
+       "time": 0.6,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "root": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "position": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.3,
+       "interpolation": "catmullrom",
+       "position": [
+        0,
+        -3.2,
+        0
+       ]
+      },
+      {
+       "time": 0.6,
+       "interpolation": "catmullrom",
+       "position": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+}

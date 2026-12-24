@@ -41,7 +41,7 @@ import java.util.Map;
  */
 public final class CastAnimations {
 
-    private record State(CastType type, long startTick, float amp) {}
+    private record State(CastType type, long startTick, String label) {}
 
     private static final Map<Integer, State> ACTIVE = new HashMap<>();
 
@@ -58,9 +58,8 @@ public final class CastAnimations {
         // Per-move variation (v2.8.0): same pose family, but each
         // move's amplitude differs a little (0.92x-1.10x by name),
         // so no two moves animate identically.
-        float amp = label == null || label.isEmpty() ? 1f
-                : 0.92f + (Math.abs(label.hashCode()) % 19) / 100f;
-        ACTIVE.put(entityId, new State(type, mc.level.getGameTime(), amp));
+        ACTIVE.put(entityId, new State(type,
+                mc.level.getGameTime(), label == null ? "" : label));
         // Punch: also trigger the vanilla swing on the caster's
         // client - guaranteed first-person fist motion.
         if ((type == CastType.PUNCH || type == CastType.POINT
@@ -89,14 +88,9 @@ public final class CastAnimations {
             return null;
         }
         if (!canPose(player)) return null;
-        CastPose.Pose pose = CastPose.at(state.type(), age);
-        float a = state.amp();
-        if (a != 1f) {
-            pose = new CastPose.Pose(pose.rightX() * a, pose.rightZ() * a,
-                    pose.leftX() * a, pose.leftZ() * a,
-                    pose.leftArmUsed(), pose.blend());
-        }
-        return pose;
+        // v3.2.0: full-body keyframed clip per move.
+        return CastPose.fullBody(com.omni.power.AnimClips
+                .forMove(state.label(), state.type()), age);
     }
 
     /** Don't fight vanilla poses that own the arms/body. */
@@ -120,22 +114,26 @@ public final class CastAnimations {
         Player player = event.getEntity();
         CastPose.Pose pose = poseFor(player, event.getPartialTick());
         if (pose == null || pose.blend() <= 0.01f) return;
+        // Full-body: hide whole vanilla model; CastLayer
+        // redraws it posed (armor/item layers follow).
         PlayerModel<?> model = event.getRenderer().getModel();
-        model.rightArm.visible = false;
-        model.rightSleeve.visible = false;
-        if (pose.leftArmUsed()) {
-            model.leftArm.visible = false;
-            model.leftSleeve.visible = false;
-        }
+        model.head.visible = model.hat.visible = false;
+        model.body.visible = model.jacket.visible = false;
+        model.rightArm.visible = model.rightSleeve.visible = false;
+        model.leftArm.visible = model.leftSleeve.visible = false;
+        model.rightLeg.visible = model.rightPants.visible = false;
+        model.leftLeg.visible = model.leftPants.visible = false;
     }
 
     /** Restore visibility (next frame's setModelProperties also does). */
     public static void onRenderPlayerPost(RenderPlayerEvent.Post event) {
         PlayerModel<?> model = event.getRenderer().getModel();
-        model.rightArm.visible = true;
-        model.rightSleeve.visible = true;
-        model.leftArm.visible = true;
-        model.leftSleeve.visible = true;
+        model.head.visible = model.hat.visible = true;
+        model.body.visible = model.jacket.visible = true;
+        model.rightArm.visible = model.rightSleeve.visible = true;
+        model.leftArm.visible = model.leftSleeve.visible = true;
+        model.rightLeg.visible = model.rightPants.visible = true;
+        model.leftLeg.visible = model.leftPants.visible = true;
     }
 
     /**
@@ -168,6 +166,23 @@ public final class CastAnimations {
                     -0.90f * ext + 0.22f * pull);
             stack.mulPose(Axis.XP.rotationDegrees(-85f * ext + 20f * pull));
             stack.mulPose(Axis.ZP.rotationDegrees(16f * ext));
+            return;
+        }
+        // THROW/CATCH first person (owner reference): right
+        // hand pulls back shoulder-height, thrusts forward,
+        // follow-through; catch extends then pulls to chest.
+        CastType active = activeType(mc.player, event.getPartialTick());
+        if (active == CastType.THROW || active == CastType.CATCH) {
+            float fwd = Math.max(0f, Math.min(1f,
+                    -pose.rightX() / 1.55f)) * pose.blend();
+            float back = Math.max(0f, Math.min(1f,
+                    pose.rightX() / 0.45f)) * pose.blend();
+            PoseStack stack = event.getPoseStack();
+            stack.translate(0.14f * back - 0.10f * fwd,
+                    0.16f * back + 0.10f * fwd,
+                    0.20f * back - 0.55f * fwd);
+            stack.mulPose(Axis.XP.rotationDegrees(
+                    28f * back - 55f * fwd));
             return;
         }
         // How "raised" the casting hand is right now: 0 down, 1 up.

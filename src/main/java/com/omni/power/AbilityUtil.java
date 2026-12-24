@@ -20,6 +20,14 @@ import java.util.List;
 public final class AbilityUtil {
     private AbilityUtil() {}
 
+    /** Dexterity projectile-speed multiplier (1.0 - 1.20). */
+    public static float dexProjectileMul(ServerPlayer player) {
+        float[] mul = {1f};
+        com.omni.capability.OmniCapability.get(player)
+                .ifPresent(d -> mul[0] = d.dexProjectileMul());
+        return mul[0];
+    }
+
     /** Nearest living entity roughly in front of the player's crosshair. */
     @Nullable
     public static LivingEntity targetEntity(ServerPlayer player, double range) {
@@ -49,12 +57,69 @@ public final class AbilityUtil {
         return hit.getType() == HitResult.Type.MISS ? BlockPos.containing(end) : hit.getBlockPos();
     }
 
+    /**
+     * Aim-high safety (v3.5.0 bug hunt): clamp aim to max
+     * horizontal range, cap height at playerY+14, snap down
+     * to ground within 28 blocks. No ground (sky/void aim):
+     * returns air point at player height at clamped range -
+     * the ability still fires there (air slam), never
+     * disappears into the sky. Pure clamp helper tested.
+     */
+    public static Vec3 clampAim(Vec3 playerPos, Vec3 aim,
+                                double maxRange) {
+        double dx = aim.x - playerPos.x, dz = aim.z - playerPos.z;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        double scale = horiz > maxRange ? maxRange / horiz : 1.0;
+        double y = Math.min(aim.y, playerPos.y + 14);
+        return new Vec3(playerPos.x + dx * scale, y,
+                playerPos.z + dz * scale);
+    }
+
+    public static BlockPos groundSnap(ServerPlayer player,
+                                      BlockPos aim, double maxRange) {
+        Vec3 clamped = clampAim(player.position(),
+                aim.getCenter(), maxRange);
+        int x = (int) Math.floor(clamped.x);
+        int z = (int) Math.floor(clamped.z);
+        int startY = (int) Math.floor(clamped.y);
+        var level = player.level();
+        for (int y = startY; y >= startY - 28; y--) {
+            var pos = new BlockPos(x, y, z);
+            var below = level.getBlockState(pos.below());
+            var at = level.getBlockState(pos);
+            if (!below.isAir()
+                    && !below.getCollisionShape(level, pos.below()).isEmpty()
+                    && (at.isAir() || at.canBeReplaced())) {
+                return pos;
+            }
+        }
+        // No ground: air point at player height (still fires).
+        return new BlockPos(x, player.blockPosition().getY(), z);
+    }
+
     /** All living entities around a point, excluding the caster. */
     public static List<LivingEntity> nearby(ServerPlayer player, Vec3 center, double radius) {
         final double capped = Math.min(radius, 12); // perf cap on entity scans
         AABB box = new AABB(center, center).inflate(capped);
         return player.level().getEntitiesOfClass(LivingEntity.class, box,
                 e -> e != player && e.isAlive() && e.distanceToSqr(center) <= capped * capped);
+    }
+
+    /** Radius scan up to 16 (Giant Tree domain radius 14). */
+    public static List<LivingEntity> nearbyRadius(ServerPlayer player,
+                                                  Vec3 center,
+                                                  double radius) {
+        double capped = Math.min(radius, 16);
+        AABB box = new AABB(center, center).inflate(capped);
+        return player.level().getEntitiesOfClass(LivingEntity.class, box,
+                e -> e != player && e.isAlive()
+                        && e.distanceToSqr(center) <= capped * capped);
+    }
+
+    /** Own tamed pet (only ally class: no party system). */
+    public static boolean isOwnPet(ServerPlayer player, LivingEntity e) {
+        return e instanceof net.minecraft.world.entity.TamableAnimal pet
+                && player.getUUID().equals(pet.getOwnerUUID());
     }
 
     /**

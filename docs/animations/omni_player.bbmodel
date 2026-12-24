@@ -1,0 +1,76 @@
+{
+ "meta": {
+  "format_version": "4.10",
+  "model_format": "free",
+  "box_uv": false
+ },
+ "name": "omni_player",
+ "model_identifier": "omni_player",
+ "outliner": [
+  {
+   "name": "root",
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "children": []
+  },
+  {
+   "name": "body",
+   "origin": [
+    0,
+    12,
+    0
+   ],
+   "children": []
+  },
+  {
+   "name": "head",
+   "origin": [
+    0,
+    24,
+    0
+   ],
+   "children": []
+  },
+  {
+   "name": "rightArm",
+   "origin": [
+    -6,
+    22,
+    0
+   ],
+   "children": []
+  },
+  {
+   "name": "leftArm",
+   "origin": [
+    6,
+    22,
+    0
+   ],
+   "children": []
+  },
+  {
+   "name": "rightLeg",
+   "origin": [
+    -2,
+    12,
+    0
+   ],
+   "children": []
+  },
+  {
+   "name": "leftLeg",
+   "origin": [
+    2,
+    12,
+    0
+   ],
+   "children": []
+  }
+ ],
+ "elements": [],
+ "textures": []
+}

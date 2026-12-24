@@ -184,6 +184,116 @@ public final class EmberHeat {
         return true;
     }
 
+    /**
+     * Sneak+right-click toggle (v3.3.0): lit campfire /
+     * candle / candle cake -> extinguish; unlit -> light.
+     * Returns true if handled.
+     */
+    public static boolean toggleLight(ServerPlayer player, BlockPos pos) {
+        if (!(player.level() instanceof ServerLevel level)) return false;
+        BlockState state = level.getBlockState(pos);
+        Block b = state.getBlock();
+        BlockState next = null;
+        boolean wasLit = false;
+        if (b instanceof CampfireBlock) {
+            wasLit = state.getValue(CampfireBlock.LIT);
+            next = state.setValue(CampfireBlock.LIT, !wasLit);
+        } else if (b instanceof CandleBlock) {
+            wasLit = state.getValue(CandleBlock.LIT);
+            next = state.setValue(CandleBlock.LIT, !wasLit);
+        } else if (b instanceof CandleCakeBlock) {
+            wasLit = state.getValue(CandleCakeBlock.LIT);
+            next = state.setValue(CandleCakeBlock.LIT, !wasLit);
+        }
+        if (next == null) return false;
+        level.setBlock(pos, next, 3);
+        if (wasLit) {
+            level.sendParticles(ParticleTypes.LARGE_SMOKE,
+                    pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5,
+                    12, 0.3, 0.3, 0.3, 0.03);
+            AbilityUtil.sound(player, SoundEvents.FIRE_EXTINGUISH,
+                    0.8f, 1.0f);
+            player.displayClientMessage(Component.literal(
+                    "🔥 Extinguished").withStyle(
+                    net.minecraft.ChatFormatting.GRAY), true);
+        } else {
+            flame(level, pos, true);
+            AbilityUtil.sound(player, SoundEvents.FLINTANDSTEEL_USE,
+                    0.7f, 1.1f);
+            player.displayClientMessage(Component.literal(
+                    "🔥 Lit").withStyle(
+                    net.minecraft.ChatFormatting.GOLD), true);
+        }
+        return true;
+    }
+
+    /**
+     * Sneak+right-click aimed FIRE block (within 6 blocks
+     * along the look ray; fire has no collision so we step
+     * the ray manually): extinguish it. Also handles a lit
+     * furnace: stops its connection + puts it out.
+     * Returns true if handled.
+     */
+    public static boolean extinguishAimed(ServerPlayer player) {
+        if (!(player.level() instanceof ServerLevel level)) return false;
+        net.minecraft.world.phys.Vec3 eye = player.getEyePosition();
+        net.minecraft.world.phys.Vec3 look = player.getLookAngle();
+        for (double t = 0.5; t <= 6.0; t += 0.25) {
+            BlockPos pos = BlockPos.containing(eye.add(look.scale(t)));
+            BlockState state = level.getBlockState(pos);
+            if (state.getBlock() instanceof
+                    net.minecraft.world.level.block.BaseFireBlock) {
+                level.setBlock(pos,
+                        net.minecraft.world.level.block.Blocks.AIR
+                                .defaultBlockState(), 11);
+                level.sendParticles(ParticleTypes.LARGE_SMOKE,
+                        pos.getX() + 0.5, pos.getY() + 0.5,
+                        pos.getZ() + 0.5, 14, 0.35, 0.35, 0.35, 0.03);
+                AbilityUtil.sound(player, SoundEvents.FIRE_EXTINGUISH,
+                        0.9f, 0.9f);
+                player.displayClientMessage(Component.literal(
+                        "🔥 Fire extinguished").withStyle(
+                        net.minecraft.ChatFormatting.GRAY), true);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Lit furnace sneak+right-click: stop + extinguish.
+     *  Returns true if it was lit/connected (handled). */
+    public static boolean extinguishFurnace(ServerPlayer player,
+                                            BlockPos pos) {
+        if (!(player.level() instanceof ServerLevel level)) return false;
+        BlockState state = level.getBlockState(pos);
+        if (!isFurnace(state)) return false;
+        boolean lit = state.hasProperty(AbstractFurnaceBlock.LIT)
+                && state.getValue(AbstractFurnaceBlock.LIT);
+        Connection conn = CONNECTIONS.get(player.getUUID());
+        boolean mine = conn != null && conn.furnace.equals(pos);
+        if (!lit && !mine) return false;
+        if (mine) CONNECTIONS.remove(player.getUUID());
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be instanceof AbstractFurnaceBlockEntity furnace) {
+            CompoundTag tag = furnace.saveWithFullMetadata();
+            tag.putShort("BurnTime", (short) 0);
+            furnace.load(tag);
+            furnace.setChanged();
+        }
+        if (lit) {
+            level.setBlock(pos, state.setValue(
+                    AbstractFurnaceBlock.LIT, false), 3);
+        }
+        level.sendParticles(ParticleTypes.LARGE_SMOKE,
+                pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5,
+                12, 0.3, 0.3, 0.3, 0.03);
+        AbilityUtil.sound(player, SoundEvents.FIRE_EXTINGUISH, 0.8f, 1.0f);
+        player.displayClientMessage(Component.literal(
+                "🔥 Furnace extinguished").withStyle(
+                net.minecraft.ChatFormatting.GRAY), true);
+        return true;
+    }
+
     /** Sneak+right-click TNT: ignite it (flint-and-steel rules). */
     public static void igniteTnt(ServerPlayer player, BlockPos pos) {
         if (!(player.level() instanceof ServerLevel level)) return;

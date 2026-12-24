@@ -1,0 +1,255 @@
+{
+ "format_version": "1.8.0",
+ "animations": {
+  "ice_dash": {
+   "loop": false,
+   "animation_length": 0.7,
+   "bones": {
+    "body": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.14,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -11.0,
+        9.63,
+        0
+       ]
+      },
+      {
+       "time": 0.35,
+       "interpolation": "catmullrom",
+       "rotation": [
+        27.5,
+        -16.04,
+        0
+       ]
+      },
+      {
+       "time": 0.7,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "head": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.35,
+       "interpolation": "catmullrom",
+       "rotation": [
+        13.75,
+        10.43,
+        0
+       ]
+      },
+      {
+       "time": 0.7,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "rightArm": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.245,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -94.5,
+        0,
+        -15
+       ]
+      },
+      {
+       "time": 0.42,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -157.5,
+        0,
+        -30
+       ]
+      },
+      {
+       "time": 0.7,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "leftArm": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.245,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -63.0,
+        0,
+        20
+       ]
+      },
+      {
+       "time": 0.42,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -126.0,
+        0,
+        35
+       ]
+      },
+      {
+       "time": 0.7,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "rightLeg": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.35,
+       "interpolation": "catmullrom",
+       "rotation": [
+        -28.4,
+        0,
+        -6
+       ]
+      },
+      {
+       "time": 0.7,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "leftLeg": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.35,
+       "interpolation": "catmullrom",
+       "rotation": [
+        22.3,
+        0,
+        6
+       ]
+      },
+      {
+       "time": 0.7,
+       "interpolation": "catmullrom",
+       "rotation": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "root": {
+     "keyframes": [
+      {
+       "time": 0,
+       "interpolation": "catmullrom",
+       "position": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "time": 0.35,
+       "interpolation": "catmullrom",
+       "position": [
+        0,
+        -2.24,
+        0
+       ]
+      },
+      {
+       "time": 0.7,
+       "interpolation": "catmullrom",
+       "position": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+}

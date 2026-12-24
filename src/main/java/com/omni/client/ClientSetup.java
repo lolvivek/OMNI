@@ -120,6 +120,10 @@ public class ClientSetup {
                         IceCrystalRenderer::new);
                 e.registerEntityRenderer(com.omni.OmniMod.WOOD_MODEL.get(),
                         WoodModelRenderer::new);
+                e.registerEntityRenderer(com.omni.OmniMod.THUNDER_WEAPON.get(),
+                        ThunderWeaponRenderer::new);
+                e.registerEntityRenderer(com.omni.OmniMod.SPECTRAL_MODEL.get(),
+                        SpectralModelRenderer::new);
         });
         MinecraftForge.EVENT_BUS.addListener(CastAnimations::onRenderPlayerPre);
         MinecraftForge.EVENT_BUS.addListener(CastAnimations::onRenderPlayerPost);
@@ -130,6 +134,10 @@ public class ClientSetup {
         MinecraftForge.EVENT_BUS.addListener(
                 (net.minecraftforge.client.event.RenderLevelStageEvent e) ->
                         WardenClient.renderSenses(e));
+        MinecraftForge.EVENT_BUS.addListener(WoodBuildPreview::render);
+        // Hearts (v3.5.0): EXACT vanilla sprites/rows - the
+        // vanilla overlay is never cancelled or redrawn. High
+        // Battle HP stacks vanilla rows upward like vanilla.
         MinecraftForge.EVENT_BUS.addListener(ClientFx::onCameraAngles);
         MinecraftForge.EVENT_BUS.addListener(ClientFx::onFov);
     }
@@ -195,14 +203,103 @@ public class ClientSetup {
         model.leftLeg.visible = model.leftPants.visible = true;
     }
 
+    private static boolean castWasDown = false;
+    private static boolean whipHolding = false;
+    private static boolean attackWasDown = false;
+    private static boolean useWasDown = false;
+    private static boolean dropWasDown = false;
+    private static boolean healWasDown = false;
+    private static boolean jumpWasDown = false;
+    private static long clientTickCount = 0;
+    private static long lastBuildRepeatTick = -100;
+
     private static void clientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getInstance();
         WardenClient.clientTick();
-        if (mc.player == null || mc.screen != null) return;
-        while (USE_ABILITY.consumeClick()) {
-            ModNetwork.CHANNEL.sendToServer(new UseAbilityPacket());
+        if (mc.player == null || mc.screen != null) {
+            castWasDown = USE_ABILITY.isDown();
+            return;
         }
+        // Cast is EDGE-triggered (v3.3.0 bug fix): one press =
+        // one cast; holding never recasts (key-repeat clicks
+        // drained + ignored). Only whitelist: Wood Build
+        // repeat-building while held, every 0.35s.
+        while (USE_ABILITY.consumeClick()) { /* drain repeats */ }
+        boolean castDown = USE_ABILITY.isDown();
+        var cdata = ClientData.DATA;
+        boolean buildRepeat = cdata.isAwakened()
+                && cdata.powerId.equals("wood")
+                && cdata.selectedSlot == 3
+                && cdata.masteryLevel("wood") >= 60
+                && mc.player != null && !mc.player.isShiftKeyDown();
+        clientTickCount++;
+        boolean whipSlot = cdata.isAwakened()
+                && cdata.powerId.equals("wood")
+                && cdata.selectedSlot == 0;
+        if (castDown && !castWasDown) {
+            ModNetwork.CHANNEL.sendToServer(new UseAbilityPacket());
+            lastBuildRepeatTick = clientTickCount;
+            whipHolding = whipSlot;
+        }
+        boolean jumpDown = mc.options.keyJump.isDown();
+        if (whipHolding && jumpDown && !jumpWasDown) {
+            // Jump while grappling = launch with momentum.
+            ModNetwork.CHANNEL.sendToServer(
+                    new com.omni.network.CastReleasePacket(true));
+            whipHolding = false;
+        }
+        jumpWasDown = jumpDown;
+        if (!castDown && castWasDown && whipHolding) {
+            // Wood Whip release: throw / detach grapple.
+            ModNetwork.CHANNEL.sendToServer(
+                    new com.omni.network.CastReleasePacket());
+            whipHolding = false;
+        } else if (castDown && buildRepeat
+                && clientTickCount - lastBuildRepeatTick >= 7) {
+            ModNetwork.CHANNEL.sendToServer(new UseAbilityPacket());
+            lastBuildRepeatTick = clientTickCount;
+        }
+        castWasDown = castDown;
+        // Boulder Throw: LEFT CLICK throws the floating
+        // boulder (server checks hold state; no stamina).
+        boolean attackDown = mc.options.keyAttack.isDown();
+        if (attackDown && !attackWasDown && cdata.isAwakened()
+                && cdata.powerId.equals("stonefist")) {
+            ModNetwork.CHANNEL.sendToServer(
+                    new com.omni.network.BoulderThrowPacket());
+        }
+        // Spectral controls (v3.5.0): attack throws held spear /
+        // punches with spectral hands; right-click shoots
+        // chakrams / grabs with hands (release throws carried,
+        // sneak+right-click puts it down); drop dismisses spear.
+        // Server validates state, so vanilla clicks are safe.
+        boolean spectral = cdata.isAwakened()
+                && cdata.powerId.equals("spectral");
+        if (spectral && attackDown && !attackWasDown) {
+            ModNetwork.CHANNEL.sendToServer(
+                    new com.omni.network.SpectralInputPacket(
+                            com.omni.network.SpectralInputPacket.ATTACK));
+        }
+        attackWasDown = attackDown;
+        boolean useDown = mc.options.keyUse.isDown();
+        if (spectral && useDown && !useWasDown) {
+            ModNetwork.CHANNEL.sendToServer(
+                    new com.omni.network.SpectralInputPacket(
+                            com.omni.network.SpectralInputPacket.USE_PRESS));
+        } else if (spectral && !useDown && useWasDown) {
+            ModNetwork.CHANNEL.sendToServer(
+                    new com.omni.network.SpectralInputPacket(
+                            com.omni.network.SpectralInputPacket.USE_RELEASE));
+        }
+        useWasDown = useDown;
+        boolean dropDown = mc.options.keyDrop.isDown();
+        if (spectral && dropDown && !dropWasDown) {
+            ModNetwork.CHANNEL.sendToServer(
+                    new com.omni.network.SpectralInputPacket(
+                            com.omni.network.SpectralInputPacket.DROP));
+        }
+        dropWasDown = dropDown;
         while (CYCLE_SLOT.consumeClick()) {
             ModNetwork.CHANNEL.sendToServer(new CycleSlotPacket(1));
         }
@@ -215,9 +312,14 @@ public class ClientSetup {
         while (OPEN_SCREEN.consumeClick()) {
             mc.setScreen(new OmniScreen());
         }
-        while (HEAL.consumeClick()) {
-            ModNetwork.CHANNEL.sendToServer(new HealPacket());
+        // Hold-to-heal: press starts channel, release stops.
+        boolean healDown = HEAL.isDown();
+        if (healDown && !healWasDown) {
+            ModNetwork.CHANNEL.sendToServer(new HealPacket(true));
+        } else if (!healDown && healWasDown) {
+            ModNetwork.CHANNEL.sendToServer(new HealPacket(false));
         }
+        healWasDown = healDown;
         while (TOGGLE_MODE.consumeClick()) {
             ModNetwork.CHANNEL.sendToServer(new ToggleModePacket());
         }
@@ -272,14 +374,19 @@ public class ClientSetup {
         int count = visible.size();
         int mastery = data.masteryLevel(power.id());
         int selected = Math.floorMod(data.selectedSlot, visible.size());
-        String selectionKey = data.powerId + ":" + selected;
+        String selectionKey = data.powerId + ":" + selected
+                + (power.id().equals("wood") && selected == 3
+                        ? ":" + data.buildPiece : "");
         if (!selectionKey.equals(lastSelectionKey)) {
             lastSelectionKey = selectionKey;
             selectionChangedAt = System.currentTimeMillis();
         }
         float nameAlpha = fadeAlpha(System.currentTimeMillis() - selectionChangedAt,
                 150, 2000, 2500);
-        int slot = 18, gap = 2;
+        // Client HUD scale config (omni-client.toml, default 1).
+        double hudScale = com.omni.OmniConfig.hudScale();
+        int slot = Math.max(10, (int) Math.round(18 * hudScale));
+        int gap = Math.max(1, (int) Math.round(2 * hudScale));
         int barH = count * slot + (count - 1) * gap;
         int right = width - 6;
         int slotX = right - slot;
@@ -308,12 +415,78 @@ public class ClientSetup {
                 graphics.fill(0, height - i - 5, width, height - i, col);
             }
         }
+        // Numeric HP beside hearts ONLY above 20 hearts
+        // (max HP > 40); hearts themselves are pure vanilla.
+        if (mc.player != null && mc.player.getMaxHealth() > 40f) {
+            int rows = (int) Math.ceil(mc.player.getMaxHealth() / 20f);
+            int rowH = Math.max(10 - (rows - 2), 3);
+            String hpText = (int) Math.ceil(mc.player.getHealth())
+                    + "/" + (int) mc.player.getMaxHealth();
+            graphics.drawString(mc.font, hpText, width / 2 - 91,
+                    height - 39 - (rows - 1) * rowH - 10,
+                    0xFFFFFFFF, true);
+        }
+        // Hold-to-heal channel bar (small, above hotbar centre).
+        if (HEAL.isDown() && data.healUnlocked && mc.player != null) {
+            int bw = 64, bx = width / 2 - bw / 2, by = height - 58;
+            float frac = mc.player.getHealth()
+                    / Math.max(1f, mc.player.getMaxHealth());
+            graphics.fill(bx - 1, by - 1, bx + bw + 1, by + 6, 0xC0000000);
+            graphics.fill(bx, by, bx + bw, by + 5, 0xB01A2A1A);
+            graphics.fill(bx, by, bx + (int) (bw * frac), by + 5,
+                    0xFF55FF88);
+            graphics.drawString(mc.font, "\u2665",
+                    bx - 11, by - 2, 0xFF55FF88, true);
+        }
         int dotColor = data.battleMode ? 0xFFFF4444 : 0xFF44DD77;
         graphics.fill(right - 5, top - 9, right, top - 4, dotColor);
         if (data.healUnlocked) {
             long now = mc.level != null ? mc.level.getGameTime() : 0;
             int heartColor = data.healCooldownEnd > now ? 0xFF888892 : 0xFF55FF88;
             graphics.drawString(mc.font, "\u2665", right - 15, top - 11, heartColor, true);
+        }
+        // Spectral Soul Sword timer/cooldown (v3.4.0): small
+        // sword icon + seconds above the ability bar. Lilac =
+        // active, grey = cooling down, hidden when ready.
+        if (power.id().equals("spectral")) {
+            boolean active = data.spectralSwordSeconds > 0;
+            String label = !data.soulSwordEnabled
+                    ? "\u25c6 Sword OFF (double-sneak)"
+                    : active
+                    ? "\u25c6 Sword ON " + data.spectralSwordSeconds + "s"
+                    : data.spectralSwordCooldownSeconds > 0
+                    ? "\u25c6 Sword CD " + data.spectralSwordCooldownSeconds + "s"
+                    : "\u25c6 Sword ON ready (double-sneak)";
+            int labelW = mc.font.width(label);
+            int pillX = right - labelW - 22;
+            int pillY = top - 27;
+            graphics.fill(pillX - 3, pillY - 2, right + 1, pillY + 15,
+                    0xB0141020);
+            graphics.blit(new net.minecraft.resources.ResourceLocation(
+                            "omni", "textures/gui/power/spectral.png"),
+                    pillX, pillY, 13, 13, 0f, 0f, 64, 64, 64, 64);
+            if (!active) {
+                graphics.fill(pillX, pillY, pillX + 13, pillY + 13,
+                        0xAA000000);
+            }
+            graphics.drawString(mc.font, label, pillX + 16, pillY + 3,
+                    active ? 0xFFD8BFF6 : 0xFF9A93AD, true);
+        }
+
+        // Giant Tree domain timer pill (Wood ult active).
+        if (power.id().equals("wood") && data.treeSeconds > 0) {
+            String label = "Giant Tree " + data.treeSeconds
+                    + "s - recast ult = collapse";
+            int labelW = mc.font.width(label);
+            int pillX = right - labelW - 22;
+            int pillY = top - 27;
+            graphics.fill(pillX - 3, pillY - 2, right + 1, pillY + 15,
+                    0xB0102010);
+            graphics.blit(new net.minecraft.resources.ResourceLocation(
+                            "omni", "textures/gui/ability/wood_4.png"),
+                    pillX, pillY, 13, 13, 0f, 0f, 64, 64, 64, 64);
+            graphics.drawString(mc.font, label, pillX + 16, pillY + 3,
+                    0xFF9BE15D, true);
         }
 
         // charge (stamina) bar: wider, number under it
@@ -332,6 +505,10 @@ public class ClientSetup {
         shownStamina += (data.stamina - shownStamina) * k;
         if (Math.abs(data.stamina - shownStamina) < 0.05f) {
             shownStamina = data.stamina;
+        }
+        // Exact full: never display 99/100 or a 1px gap.
+        if (data.stamina >= data.maxStamina() - 0.01f) {
+            shownStamina = data.maxStamina();
         }
         // Highlight slide (v2.7.0 Z/X/arrows): glide toward the
         // selected slot; wrap jumps snap instead of sliding across.
@@ -357,8 +534,9 @@ public class ClientSetup {
             boolean unlocked = mastery >= ability.unlockMastery();
             boolean isSelected = i == selected;
             int y = top + i * (slot + gap);
+            boolean isUlt = i == visible.size() - 1;
             graphics.fill(slotX - 1, y - 1, slotX + slot + 1, y + slot + 1,
-                    0xFF3A3A44);
+                    isUlt ? 0xFFFFC94D : 0xFF3A3A44);
             graphics.fill(slotX, y, slotX + slot, y + slot,
                     isSelected ? 0xE62A2A35 : 0xC614141B);
             graphics.blit(new net.minecraft.resources.ResourceLocation("omni",
@@ -374,6 +552,24 @@ public class ClientSetup {
                 int veilH = Math.round(slot * missing);
                 graphics.fill(slotX, y, slotX + slot, y + veilH, 0xAA000000);
             }
+            // Cooldown sweep (v3.5.0): dark veil + seconds.
+            long cdEnd = i < data.abilityCooldownEnd.length
+                    ? data.abilityCooldownEnd[i] : 0;
+            long cdNow = mc.level != null ? mc.level.getGameTime() : 0;
+            if (unlocked && cdEnd > cdNow) {
+                float cdFrac = Math.min(1f, (cdEnd - cdNow)
+                        / (float) Math.max(1, ability.cooldownTicks()));
+                int veilH = Math.round(slot * cdFrac);
+                graphics.fill(slotX, y + slot - veilH,
+                        slotX + slot, y + slot, 0xB0000000);
+                long cdSec = (cdEnd - cdNow + 19) / 20;
+                if (cdSec >= 2) {
+                    String cdTxt = cdSec + "s";
+                    graphics.drawString(mc.font, cdTxt,
+                            slotX + slot / 2 - mc.font.width(cdTxt) / 2,
+                            y + 5, 0xFFFFFFFF, true);
+                }
+            }
             if (!unlocked) {
                 graphics.fill(slotX, y, slotX + slot, y + slot, 0x66000000);
             }
@@ -385,6 +581,17 @@ public class ClientSetup {
                 String name = ability.name() + (unlocked
                         ? " [" + keyName(USE_ABILITY) + "] \u00b7 " + (int) cost
                         : " \u00b7 M" + ability.unlockMastery());
+                // Wood Build: current piece + double-tap hint.
+                if (power.id().equals("wood") && i == 3 && unlocked) {
+                    int piece = Math.floorMod(data.buildPiece,
+                            com.omni.power.WoodBuild.NAMES.length);
+                    name = "Wood Build: "
+                            + com.omni.power.WoodBuild.NAMES[piece]
+                            + " [" + keyName(USE_ABILITY) + "] \u00b7 "
+                            + (int) com.omni.power.WoodBuild.costOf(piece)
+                            + " \u00b7 double-tap "
+                            + keyName(USE_ABILITY) + " = change";
+                }
                 // Meteor Call: cooldown timer on the selected slot.
                 if (power.id().equals("emberheart") && i == 2 && unlocked) {
                     long nowTick = mc.level != null ? mc.level.getGameTime() : 0;

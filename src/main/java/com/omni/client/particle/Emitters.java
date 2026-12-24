@@ -50,7 +50,8 @@ public final class Emitters {
             case MINIMAL -> 0.3f;
         };
         int count = Math.min(Math.round(p.count * quality), MAX_PER_PACKET);
-        count = Math.min(count, OmniParticle.BUDGET - OmniParticle.activeCount);
+        count = Math.min(count, com.omni.OmniConfig.particleCap()
+                - OmniParticle.activeCount);
         if (count <= 0) return;
 
         RandomSource r = level.random;

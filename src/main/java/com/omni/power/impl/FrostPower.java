@@ -49,7 +49,7 @@ import java.util.UUID;
  */
 public class FrostPower implements Power {
     @Override public String id() { return "frost"; }
-    @Override public String displayName() { return "Frost"; }
+    @Override public String displayName() { return "WINTERFALL"; }
     @Override public String description() {
         return "Winter lives in your veins.";
     }
@@ -59,7 +59,7 @@ public class FrostPower implements Power {
     }
     @Override public String passiveName() { return "Frostblood"; }
     @Override public String passiveDescription() {
-        return "Freezing never hurts you. Speed I on ice and snow.";
+        return "Freezing never hurts you. Speed I on ice/snow. FROSTWALKER: walk on water, it freezes under you (sneak = off).";
     }
     @Override public String capstoneTitle() { return "Winter Sovereign"; }
 
@@ -72,7 +72,7 @@ public class FrostPower implements Power {
     /** Frost Shard base damage (x scale): 3.5 at M0. */
     public static float shardBaseDamage() { return 5f; }
     /** Absolute Zero total base damage over its pulses: ~15.5 at M100. */
-    public static float ultBaseDamage() { return 7.6f; }
+    public static float ultBaseDamage() { return 12.5f; }
 
     private static BlockParticleOption iceBits() {
         return new BlockParticleOption(ParticleTypes.BLOCK,
@@ -110,7 +110,7 @@ public class FrostPower implements Power {
     public List<Ability> abilities() {
         return List.of(
             // Slot 0 - mastery 0. Real crystal model projectile.
-            new Ability("Frost Shard", 15f, 0,
+            new Ability("Frost Shard", 12f, 0,
                     "Hurl a flying ice crystal that slows and chills.",
                     CastType.POINT, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
@@ -123,13 +123,14 @@ public class FrostPower implements Power {
                 IceCrystalEntity.shard(level, player, from,
                         player.getLookAngle(),
                         shardBaseDamage() * scale,
-                        1.9f + tier * 0.09f);
+                        (1.9f + tier * 0.09f)
+                                * AbilityUtil.dexProjectileMul(player));
                 AbilityUtil.sound(player, SoundEvents.GLASS_HIT, 0.9f, 1.8f);
                 AbilityUtil.sound(player,
                         SoundEvents.AMETHYST_BLOCK_CHIME, 0.7f, 1.6f);
             }),
             // Slot 1 - mastery 15. Dash leaving real ice underfoot.
-            new Ability("Ice Dash", 20f, 15,
+            new Ability("Ice Dash", 15f, 15,
                     "Slide forward on ice that forms under your feet.",
                     CastType.SPIN, false, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
@@ -207,7 +208,7 @@ public class FrostPower implements Power {
                 });
             }),
             // Slot 2 - mastery 35. Real ice-block cage.
-            new Ability("Glacial Prison", 35f, 35,
+            new Ability("Glacial Prison", 20f, 35,
                     "Trap your target inside real ice blocks.",
                     CastType.PUSH, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
@@ -215,8 +216,9 @@ public class FrostPower implements Power {
                 LivingEntity target = AbilityUtil.targetEntity(player, 24);
                 if (target == null) {
                     player.displayClientMessage(Component.literal(
-                            "❄ No target in sight for Glacial Prison")
+                            "❄ No target in sight - no stamina spent")
                             .withStyle(ChatFormatting.AQUA), true);
+                    com.omni.event.OmniLogic.refundLastCost(player);
                     AbilityUtil.sound(player,
                             SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.6f);
                     return;
@@ -280,7 +282,7 @@ public class FrostPower implements Power {
                 });
             }),
             // Slot 3 - mastery 60. Spike models erupt in a line.
-            new Ability("Ice Spikes", 40f, 60,
+            new Ability("Ice Spikes", 30f, 60,
                     "Ice spikes burst from the ground in front of you.",
                     CastType.SLAM, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
@@ -327,7 +329,7 @@ public class FrostPower implements Power {
                             for (LivingEntity e : AbilityUtil.nearby(
                                     player, center, 1.7)) {
                                 if (!hit.add(e.getUUID())) continue;
-                                AbilityUtil.hurt(player, e, 6.5f * scale);
+                                AbilityUtil.hurt(player, e, 10f * scale); // strong slot
                                 chill(e, 55, 2, 90);
                                 Vec3 push = e.position().subtract(center)
                                         .normalize().scale(0.55);
@@ -340,7 +342,7 @@ public class FrostPower implements Power {
             }),
             // Slot 4 - mastery 85. ULT: blizzard + frozen ground +
             // spike ring + block destruction.
-            new Ability("Absolute Zero", 55f, 85,
+            new Ability("Absolute Zero", 40f, 85,
                     "A blizzard freezes everything; spikes pierce the ground, cold shatters fragile blocks.",
                     CastType.CHARGE, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
@@ -393,7 +395,7 @@ public class FrostPower implements Power {
                             // a narrow hole at its own base only.
                             UltDestruction.burstPoints(level,
                                     List.of(new Vec3(at.x, gy - 0.3, at.z)),
-                                    1.25, 1.5, 0x4FC3FF);
+                                    UltDestruction.FROST_SPIKE, 0x4FC3FF);
                             Fx.burst(level, iceBits(),
                                     new Vec3(at.x, gy + 0.4, at.z),
                                     Fx.n(18, tier), 0.5, 0.14);

@@ -78,6 +78,16 @@ public final class VoidGrab {
         return true;
     }
 
+    /** Boss/huge target that gets the partial rift effect. */
+    private static boolean bossPartial(ServerPlayer caster, LivingEntity e) {
+        if (e == caster || !e.isAlive() || e.level() != caster.level()) return false;
+        if (e instanceof Player) return false;
+        EntityType<?> t = e.getType();
+        return t == EntityType.ENDER_DRAGON || t == EntityType.WITHER
+                || t == EntityType.WARDEN || t == EntityType.ELDER_GUARDIAN
+                || e.getBbWidth() > 2.2f || e.getMaxHealth() > 150f;
+    }
+
     /** Cast entry (stamina already paid by OmniLogic; refunded on whiff). */
     public static void cast(ServerPlayer player, float scale, int mastery,
                             float paidCost) {
@@ -85,10 +95,12 @@ public final class VoidGrab {
         long now = level.getGameTime();
         boolean mass = player.isShiftKeyDown();
         List<LivingEntity> targets = new ArrayList<>();
+        java.util.List<LivingEntity> bosses = new ArrayList<>();
         if (mass) {
-            double radius = 12;
+            double radius = 16;
             for (LivingEntity e : AbilityUtil.nearby(player, player.position(), radius)) {
                 if (grabbable(player, e)) targets.add(e);
+                else if (bossPartial(player, e)) bosses.add(e);
             }
             targets.sort((a, b) -> Double.compare(
                     a.distanceToSqr(player), b.distanceToSqr(player)));
@@ -97,17 +109,46 @@ public final class VoidGrab {
         } else {
             Vec3 eye = player.getEyePosition();
             Vec3 look = player.getLookAngle();
-            for (LivingEntity e : AbilityUtil.nearby(player, player.position(), 14)) {
-                if (!grabbable(player, e)) continue;
+            for (LivingEntity e : AbilityUtil.nearby(player, player.position(), 18)) {
                 Vec3 to = e.getEyePosition().subtract(eye).normalize();
-                if (to.dot(look) > 0.72) targets.add(e);
+                if (to.dot(look) <= 0.65) continue;
+                if (grabbable(player, e)) targets.add(e);
+                else if (bossPartial(player, e)) bosses.add(e);
             }
             targets.sort((a, b) -> Double.compare(
                     a.distanceToSqr(player), b.distanceToSqr(player)));
             int cap = OmniData.grabCap(mastery);
             if (targets.size() > cap) targets = new ArrayList<>(targets.subList(0, cap));
         }
+        // Bosses/huge mobs: cannot be held, but the rift still
+        // drags + slows + crushes them (partial effect, v3.3).
+        for (LivingEntity boss : bosses) {
+            Vec3 pull = player.position().add(0, 1, 0)
+                    .subtract(boss.position()).normalize().scale(0.38);
+            boss.setDeltaMovement(boss.getDeltaMovement()
+                    .add(pull.x, 0.18, pull.z));
+            boss.hurtMarked = true;
+            boss.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                    net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN,
+                    70, 2));
+            AbilityUtil.hurt(player, boss, 13f * scale);
+            if (player.level() instanceof ServerLevel bl) {
+                Fx.burst(bl, ParticleTypes.PORTAL,
+                        boss.position().add(0, boss.getBbHeight() * 0.6, 0),
+                        40, 1.0, 0.18);
+            }
+        }
         if (targets.isEmpty()) {
+            if (!bosses.isEmpty()) {
+                AbilityUtil.sound(player, SoundEvents.ENDERMAN_AMBIENT, 1.0f, 0.5f);
+                player.displayClientMessage(Component.literal(
+                        "\uD83C\uDF00 The boss resists the grasp - dragged + slowed!")
+                        .withStyle(ChatFormatting.LIGHT_PURPLE), true);
+                OmniCapability.get(player).ifPresent(d ->
+                        d.grabCooldownEnd = player.level().getGameTime()
+                                + OmniData.GRAB_COOLDOWN_TICKS);
+                return;
+            }
             // Whiff: refund stamina, no cooldown.
             OmniCapability.get(player).ifPresent(d -> d.stamina =
                     Math.min(d.maxStamina(), d.stamina + paidCost));
@@ -136,6 +177,12 @@ public final class VoidGrab {
         Fx.charge(player, ParticleTypes.PORTAL, Fx.dust(0x9B5DE5, 1.9f),
                 6, 3.0 * Fx.sizeMul(tier));
         Fx.flash(level, player.position().add(0, 1.2, 0), 0x9B5DE5, tier);
+        // Ground rift: dark crack ring pulling inward.
+        Fx.expandingRing(level, Fx.dust(0x14041F, 2.0f),
+                player.position().add(0, 0.15, 0), 3.4, 0.6, 10, 1);
+        Fx.expandingRing(level, Fx.dust(0x9B5DE5, 1.8f),
+                player.position().add(0, 0.3, 0), 0.6, 3.2, 10, 1);
+        Fx.shake(player, 0.5f, 5f, 12);
         AbilityUtil.sound(player, SoundEvents.ENDERMAN_AMBIENT, 1.0f, 0.5f);
         AbilityUtil.sound(player, SoundEvents.EVOKER_CAST_SPELL, 0.9f, 0.7f);
         player.displayClientMessage(Component.literal(
@@ -154,7 +201,7 @@ public final class VoidGrab {
     private static void doThrow(Grab grab, boolean auto) {
         ServerPlayer player = grab.caster;
         Vec3 look = player.getLookAngle();
-        double speed = grab.mass ? 1.55 : 1.85;
+        double speed = grab.mass ? 1.85 : 2.15;
         for (LivingEntity e : grab.held) {
             HELD_IDS.remove(e.getUUID());
             if (!e.isAlive()) continue;
@@ -165,7 +212,7 @@ public final class VoidGrab {
             e.hurtMarked = true;
             // Void crush on release; fall/impact adds the rest.
             // Balanced: no one-shot (see docs/BALANCE.md).
-            AbilityUtil.hurt(player, e, (grab.mass ? 3f : 3.5f) * grab.scale);
+            AbilityUtil.hurt(player, e, (grab.mass ? 5f : 7f) * grab.scale);
             // ULT impact (v2.8.0): watch for landing, crater then.
             IMPACT_WATCH.put(e.getUUID(), new long[]{
                     player.level().getGameTime() + 70, grab.mass ? 1 : 0});
@@ -229,7 +276,8 @@ public final class VoidGrab {
                         // body slam - not where it was grabbed.
                         UltDestruction.destroyEllipsoid(level,
                                 e.position().add(0, 0.3, 0),
-                                watch[1] == 1 ? 2.6 : 2.1, 1.2,
+                                watch[1] == 1 ? UltDestruction.VOID_MASS
+                                        : UltDestruction.VOID_IMPACT,
                                 0x9B5DE5, true);
                         Fx.burst(level, ParticleTypes.PORTAL,
                                 e.position().add(0, 0.8, 0), 36, 0.8, 0.14);
@@ -277,10 +325,16 @@ public final class VoidGrab {
                 if (!grab.held.isEmpty()) doThrow(grab, true);
                 continue;
             }
+            // Void crush: held targets take ticking damage.
+            if (now % 20 == 0) {
+                for (LivingEntity e : grab.held) {
+                    AbilityUtil.hurt(player, e, 2.2f * grab.scale);
+                }
+            }
             // Hold cluster in front, following the caster's look.
             Vec3 look = player.getLookAngle();
             Vec3 side = new Vec3(-look.z, 0, look.x).normalize();
-            double dist = grab.mass ? 6.0 : 4.5;
+            double dist = grab.mass ? 7.0 : 5.0;
             Vec3 base = player.getEyePosition().add(look.scale(dist)).add(0, 0.7, 0);
             int n = grab.held.size();
             for (int i = 0; i < n; i++) {

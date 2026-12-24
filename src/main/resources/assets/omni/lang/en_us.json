@@ -19,5 +19,8 @@
   "entity.omni.ice_crystal": "Ice Crystal",
   "item.omni.wood_scroll": "Wood Scroll",
   "entity.omni.wood_model": "Wood Model",
-  "block.omni.storm_charge": "Storm Charge"
+  "block.omni.storm_charge": "Storm Charge",
+  "entity.omni.thunder_weapon": "Thunder Weapon",
+  "entity.omni.spectral_model": "Spectral Weapon",
+  "item.omni.spectral_scroll": "Spectral Scroll"
 }

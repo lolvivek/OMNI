@@ -157,6 +157,7 @@ public final class MeteorCall {
                                int mastery, boolean big, int tier) {
         double radius = radius(mastery, big);
         Vec3 center = target.add(0, 0.6, 0);
+        EmberFire.igniteAround(level, player, center, radius * 0.8);
 
         // Damage + knockback + ignite, falloff from centre.
         // nearby() excludes the caster: own meteor never hurts you.

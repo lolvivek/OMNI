@@ -371,14 +371,15 @@ public final class Fx {
     }
 
     /** Bright impact flash: big coloured dust + white sparkles. */
+    /**
+     * Impact spread (v3.2.0 owner: NO impact flash - just a
+     * little particle spread on impact). Small coloured motes
+     * drifting outward, no white flash/star burst.
+     */
     public static void flash(ServerLevel level, Vec3 pos, int rgb, int tier) {
         emit(level, EmitterPacket.BURST, ModParticles.S_GLOW, pos, Vec3.ZERO,
-                0xFFFFFF, dark(rgb), n(22, tier), 0.35f, 0.10f, 0.19f, 20,
-                OmniParticleOptions.G_NONE, 0f, 0.88f, 0f, 1f, 0.03f);
-        emit(level, EmitterPacket.BURST, ModParticles.S_STAR, pos, Vec3.ZERO,
-                0xFFFFFF, rgb, n(6, tier), 0.3f, 0.16f, 0.13f, 24,
-                OmniParticleOptions.G_NONE, 0f, 0.90f, 0.5f, 1f, 0.02f);
-        burst(level, ParticleTypes.END_ROD, pos, n(8, tier), 0.5, 0.09);
+                rgb, dark(rgb), n(10, tier), 0.45f, 0.06f, 0.10f, 16,
+                OmniParticleOptions.G_NONE, 0f, 0.90f, 0f, 1f, 0.02f);
     }
 
     /**

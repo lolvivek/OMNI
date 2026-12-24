@@ -62,6 +62,19 @@ public class OmniMod {
                             .noSave()
                             .build("ice_crystal"));
 
+    /** Thrown held weapon in thunder (v3.5.0, Storm slot 2). */
+    public static final RegistryObject<net.minecraft.world.entity.EntityType<com.omni.entity.ThunderWeaponEntity>> THUNDER_WEAPON =
+            ENTITIES.register("thunder_weapon", () ->
+                    net.minecraft.world.entity.EntityType.Builder
+                            .<com.omni.entity.ThunderWeaponEntity>of(
+                                    com.omni.entity.ThunderWeaponEntity::new,
+                                    net.minecraft.world.entity.MobCategory.MISC)
+                            .sized(0.7f, 0.7f)
+                            .clientTrackingRange(96)
+                            .updateInterval(1)
+                            .noSave()
+                            .build("thunder_weapon"));
+
     /** Wood model entity (vine arm / root column / poison flower). */
     public static final RegistryObject<net.minecraft.world.entity.EntityType<com.omni.entity.WoodModelEntity>> WOOD_MODEL =
             ENTITIES.register("wood_model", () ->
@@ -74,6 +87,19 @@ public class OmniMod {
                             .updateInterval(1)
                             .noSave()
                             .build("wood_model"));
+
+    /** Spectral weapon models (v3.4.0: sword/spear/chakram/etc). */
+    public static final RegistryObject<net.minecraft.world.entity.EntityType<com.omni.entity.SpectralModelEntity>> SPECTRAL_MODEL =
+            ENTITIES.register("spectral_model", () ->
+                    net.minecraft.world.entity.EntityType.Builder
+                            .<com.omni.entity.SpectralModelEntity>of(
+                                    com.omni.entity.SpectralModelEntity::new,
+                                    net.minecraft.world.entity.MobCategory.MISC)
+                            .sized(0.8f, 0.8f)
+                            .clientTrackingRange(80)
+                            .updateInterval(1)
+                            .noSave()
+                            .build("spectral_model"));
 
     /** Crafting ingredient for Power Scrolls (no longer rerolls). */
     public static final RegistryObject<Item> CATALYST = ITEMS.register("catalyst",
@@ -105,7 +131,14 @@ public class OmniMod {
             "wood_scroll",
             () -> new PowerScrollItem(new Item.Properties().stacksTo(16), "wood"));
 
+    public static final RegistryObject<Item> SPECTRAL_SCROLL = ITEMS.register(
+            "spectral_scroll",
+            () -> new PowerScrollItem(new Item.Properties().stacksTo(16), "spectral"));
+
+
+
     public OmniMod() {
+        OmniConfig.register();
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         ITEMS.register(modBus);
         BLOCKS.register(modBus);
@@ -129,6 +162,7 @@ public class OmniMod {
             event.accept(WARDEN_SCROLL);
             event.accept(FROST_SCROLL);
             event.accept(WOOD_SCROLL);
+            event.accept(SPECTRAL_SCROLL);
         }
     }
 }

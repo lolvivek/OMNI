@@ -19,7 +19,7 @@ import java.util.List;
 /** Shadow / teleport power. */
 public class VoidwalkerPower implements Power {
     @Override public String id() { return "voidwalker"; }
-    @Override public String displayName() { return "Voidwalker"; }
+    @Override public String displayName() { return "UMBRA"; }
     @Override public String description() { return "You step between shadows."; }
     @Override public int color() { return 0x9B5DE5; }
     @Override public net.minecraft.core.particles.ParticleOptions auraParticle() {
@@ -27,7 +27,7 @@ public class VoidwalkerPower implements Power {
     }
     @Override public String passiveName() { return "Void Sight"; }
     @Override public String passiveDescription() {
-        return "Permanent night vision. Darkness is home.";
+        return "Night vision. UNSEEN: sneak in darkness, mobs lose you. Fall damage halved.";
     }
     @Override public String capstoneTitle() { return "Void Emperor"; }
 
@@ -49,18 +49,32 @@ public class VoidwalkerPower implements Power {
         return List.of(
             // Slot 0 - mastery 0. Long blink (18->32 blocks by mastery),
             // sneak+aim marks a target to drag along (BlinkMark).
-            new Ability("Blink", 15f, 0,
+            new Ability("Blink", 12f, 0,
                     "Teleport 18-32 blocks where you look. Sneak+aim+R marks a target - next Blink pulls them with you!",
                     CastType.POINT, false,
                     (player, scale, mastery) ->
                             com.omni.power.BlinkMark.cast(player, scale, mastery)),
             // Slot 1 - mastery 15. Dark shroud explosion + vortex, then
             // wisps and afterimages while invisible.
-            new Ability("Shadow Veil", 25f, 15, "Vanish into shadow and move swiftly, unseen.", CastType.BUFF, false, (player, scale, mastery) -> {
+            new Ability("Shadow Veil", 15f, 15, "Vanish 12s: mobs cannot target you (detection radius 2 blocks), existing targets lose you. Attacking or close contact breaks it. Boss/Warden still sense movement vibration. Move swiftly.", CastType.BUFF, false, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 240, 0, false, false));
                 player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 240, 0));
+                // Real stealth state: mob AI checks veilEndTick
+                // (invisibility alone does NOT stop targeting).
+                com.omni.capability.OmniCapability.get(player)
+                        .ifPresent(d -> d.veilEndTick =
+                                level.getGameTime() + 240);
+                for (var mob : level.getEntitiesOfClass(
+                        net.minecraft.world.entity.Mob.class,
+                        player.getBoundingBox().inflate(32),
+                        m -> m.getTarget() == player && m.isAlive()
+                                && !com.omni.power.ConnectionPassives
+                                        .vibrationSenses(m, player))) {
+                    mob.setTarget(null);
+                    mob.setLastHurtByMob(null);
+                }
                 Vec3 center = player.position();
                 Fx.flash(level, center.add(0, 1.2, 0), 0x5A189A, tier);
                 Fx.burst(level, ParticleTypes.LARGE_SMOKE, center.add(0, 1, 0),
@@ -79,8 +93,8 @@ public class VoidwalkerPower implements Power {
                         center.add(0, 0.15, 0), 2.6, 60);
                 // Trailing wisps + faint afterimages (you ARE invisible,
                 // but a shadow should still look cool).
-                Fx.aura(player, ParticleTypes.SMOKE, 240, 4, Fx.n(4, tier));
-                Fx.aura(player, ParticleTypes.PORTAL, 240, 7, Fx.n(3, tier));
+                // Minimal shadow trail (footsteps only).
+                Fx.aura(player, ParticleTypes.SMOKE, 240, 10, 1);
                 Fx.afterimage(player, VOID_DARK, 40);
                 AbilityUtil.sound(player, SoundEvents.ENDERMAN_AMBIENT, 0.8f, 0.6f);
                 Fx.schedule(level, 5, () -> AbilityUtil.sound(player,
@@ -88,7 +102,7 @@ public class VoidwalkerPower implements Power {
             }),
             // Slot 2 - mastery 35. Phase through enemies, cutting them
             // with void energy as you pass.
-            new Ability("Phase Strike", 30f, 35, "Dash through enemies, slashing with void energy.", CastType.SPIN, (player, scale, mastery) -> {
+            new Ability("Phase Strike", 20f, 35, "Dash through enemies, slashing with void energy.", CastType.SPIN, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 look = player.getLookAngle();
@@ -121,10 +135,10 @@ public class VoidwalkerPower implements Power {
             }),
             // Slot 3 - mastery 60. Tear open a rift that drags enemies
             // in and shreds them, then implodes.
-            new Ability("Void Rift", 42f, 60, "Open a rift that drags enemies in and shreds them.", CastType.PULL, (player, scale, mastery) -> {
+            new Ability("Void Rift", 30f, 60, "Open a rift that drags enemies in and shreds them.", CastType.PULL, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
-                Vec3 center = AbilityUtil.targetBlock(player, 26).getCenter().add(0, 1.2, 0);
+                Vec3 center = AbilityUtil.groundSnap(player, AbilityUtil.targetBlock(player, 26), 22).getCenter().add(0, 1.2, 0);
                 Fx.charge(player, ParticleTypes.PORTAL, VOID_DUST,
                         7, 3.2 * Fx.sizeMul(tier));
                 AbilityUtil.sound(player, SoundEvents.ENDERMAN_AMBIENT, 1.0f, 0.6f);

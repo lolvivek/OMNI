@@ -49,6 +49,67 @@ public final class WardenForm {
     private static final UUID SPEED_MOD = UUID.fromString("a1b2c3d4-4444-4444-8444-444455556666");
     private static final UUID KB_MOD = UUID.fromString("a1b2c3d4-5555-4555-8555-444455556666");
     public static final int WEAKNESS_TICKS = 90 * 20;
+    /** How the form ended (drives exit exhaustion). */
+    public enum Exit { VOLUNTARY, FORCED, DEATH_SAVE }
+    private static final Map<UUID, Long> FORM_SINCE = new HashMap<>();
+
+    /**
+     * Exit exhaustion duration (seconds), scales with time
+     * in form: voluntary 10s +1s/5s in form, cap 60;
+     * stamina-forced x1.5, cap 90; death-save 90s +1s/5s,
+     * cap 120. Pure for unit tests.
+     */
+    public static int weaknessSeconds(long formSeconds, Exit exit) {
+        long base = 10 + Math.max(0, formSeconds) / 5;
+        return switch (exit) {
+            case VOLUNTARY -> (int) Math.min(60, base);
+            case FORCED -> (int) Math.min(90, Math.round(base * 1.5));
+            case DEATH_SAVE -> (int) Math.min(120,
+                    90 + Math.max(0, formSeconds) / 5);
+        };
+    }
+
+    /** Weakness amplifier: I normally, II if long form /
+     *  forced / death-save. Pure for unit tests. */
+    public static int weaknessAmp(long formSeconds, Exit exit) {
+        return exit == Exit.VOLUNTARY && formSeconds <= 60 ? 0 : 1;
+    }
+
+    private static long formSeconds(ServerPlayer player) {
+        Long since = FORM_SINCE.get(player.getUUID());
+        if (since == null) return 0;
+        return Math.max(0,
+                (player.level().getGameTime() - since) / 20);
+    }
+
+    /** Apply exhaustion now: Weakness + slight Slowness,
+     *  Battle locked for the duration, "Exhausted Xs". */
+    private static void applyExhaustion(ServerPlayer player,
+                                        OmniData data, int seconds,
+                                        int amp) {
+        int ticks = seconds * 20;
+        data.wardenWeaknessEnd = player.level().getGameTime() + ticks;
+        player.addEffect(new MobEffectInstance(
+                MobEffects.WEAKNESS, ticks, amp));
+        player.addEffect(new MobEffectInstance(
+                MobEffects.MOVEMENT_SLOWDOWN, ticks, 0));
+        player.displayClientMessage(Component.literal(
+                "🦇 Exhausted " + seconds + "s")
+                .withStyle(ChatFormatting.GRAY), true);
+    }
+
+    /** Apply exhaustion owed from logout/death in form. */
+    public static void applyPending(ServerPlayer player) {
+        OmniCapability.get(player).ifPresent(data -> {
+            if (data.pendingWeaknessSeconds <= 0) return;
+            int seconds = data.pendingWeaknessSeconds;
+            int amp = data.pendingWeaknessAmp;
+            data.pendingWeaknessSeconds = 0;
+            data.pendingWeaknessAmp = 0;
+            applyExhaustion(player, data, seconds, amp);
+            OmniLogic.sync(player);
+        });
+    }
     public static final float FORM_DRAIN_PER_SEC = 1.4f;
     // v2.3.0 punch is a REAL melee punch: fist reach, not a
     // ranged shockwave. Battle gets a small shockwave radius.
@@ -119,11 +180,12 @@ public final class WardenForm {
     public static void onModeToggle(ServerPlayer player, OmniData data, boolean battle) {
         if (!data.powerId.equals("warden")) return;
         if (battle) transform(player, data);
-        else revert(player, data, false);
+        else revert(player, data, Exit.VOLUNTARY);
     }
 
     public static void transform(ServerPlayer player, OmniData data) {
         data.wardenForm = true;
+        FORM_SINCE.put(player.getUUID(), player.level().getGameTime());
         OmniLogic.sync(player);
         applyFormStats(player, true);
         OmniLogic.applyHealthBonus(player, data); // +10 HP in form
@@ -138,8 +200,10 @@ public final class WardenForm {
                 .withStyle(ChatFormatting.DARK_AQUA, ChatFormatting.BOLD), true);
     }
 
-    public static void revert(ServerPlayer player, OmniData data, boolean deathSave) {
+    public static void revert(ServerPlayer player, OmniData data, Exit exit) {
         if (!data.wardenForm) return;
+        long inForm = formSeconds(player);
+        FORM_SINCE.remove(player.getUUID());
         data.wardenForm = false;
         clearBlindness(player);
         applyFormStats(player, false);
@@ -148,10 +212,12 @@ public final class WardenForm {
         AbilityUtil.sound(player, SoundEvents.WARDEN_DIG, 1.1f, 0.9f);
         sendForm(player, false);
         OmniLogic.applyHealthBonus(player, data);
-        if (!deathSave) {
-            player.displayClientMessage(Component.literal("Human again.")
-                    .withStyle(ChatFormatting.GRAY), true);
-        }
+        // Every exit costs exhaustion (death-save longest,
+        // applied by tryDeathSave messaging on top).
+        applyExhaustion(player, data,
+                weaknessSeconds(inForm, exit),
+                weaknessAmp(inForm, exit));
+        OmniLogic.sync(player);
     }
 
     private static void applyFormStats(ServerPlayer player, boolean form) {
@@ -189,18 +255,14 @@ public final class WardenForm {
             if (player.getHealth() - amount > 0) return;
             saved[0] = true;
             data.battleMode = false;
-            revert(player, data, true);
+            revert(player, data, Exit.DEATH_SAVE);
             player.setHealth(8f); // 4 hearts
-            long now = player.level().getGameTime();
-            data.wardenWeaknessEnd = now + WEAKNESS_TICKS;
-            player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, WEAKNESS_TICKS, 1));
-            player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, WEAKNESS_TICKS, 0));
             player.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 100, 0));
             burst(player, 90);
             AbilityUtil.sound(player, SoundEvents.WARDEN_DEATH, 1.2f, 0.8f);
             player.sendSystemMessage(Component.literal(
                     "🦇 The Warden form shattered instead of you dying! "
-                            + "Weakness 1:30 - Battle Mode locked.")
+                            + "Exhausted - Battle Mode locked.")
                     .withStyle(ChatFormatting.RED, ChatFormatting.BOLD));
             OmniLogic.sync(player);
         });
@@ -468,7 +530,7 @@ public final class WardenForm {
                 return;
             }
             boolean battle = data.battleMode && data.wardenForm;
-            data.boomCooldownEnd = now + (battle ? 160 : 200); // 8s / 10s
+            data.boomCooldownEnd = now + (battle ? 2400 : 200); // ult 120s battle / weak 10s
             if (!(player.level() instanceof ServerLevel level)) return;
             Vec3 eye = player.getEyePosition();
             Vec3 look = player.getLookAngle();
@@ -489,7 +551,7 @@ public final class WardenForm {
                 // a tunnel through blocks. Weak normal boom: none.
                 if (battle && player.level() instanceof ServerLevel lvl) {
                     UltDestruction.destroyBeam(lvl, from, dir, range,
-                            1.7, 0x14B8A6);
+                            UltDestruction.SONIC.rx(), 0x14B8A6);
                 }
                 // Piercing: everyone in the beam line takes it.
                 for (LivingEntity e : AbilityUtil.nearby(player,
@@ -499,7 +561,7 @@ public final class WardenForm {
                     if (along < 0 || along > range) continue;
                     double perp = to.subtract(dir.scale(along)).length();
                     if (perp > 1.6) continue;
-                    float dmg = battle ? 6f * scale : 3f; // ~10-13 / 3
+                    float dmg = battle ? 13f * scale : 3f; // ult ST budget / weak normal
                     AbilityUtil.hurt(player, e, dmg);
                     e.setDeltaMovement(dir.x * 1.2, 0.35, dir.z * 1.2);
                     e.hurtMarked = true;
@@ -516,7 +578,16 @@ public final class WardenForm {
         restorePatch(player.getUUID());
         OmniCapability.get(player).ifPresent(data -> {
             if (data.wardenForm) {
+                // Logout/death/dimension in form: exhaustion is
+                // OWED, applied on login/respawn (no bypass).
+                long inForm = formSeconds(player);
+                FORM_SINCE.remove(player.getUUID());
+                data.pendingWeaknessSeconds =
+                        weaknessSeconds(inForm, Exit.VOLUNTARY);
+                data.pendingWeaknessAmp =
+                        weaknessAmp(inForm, Exit.VOLUNTARY);
                 data.wardenForm = false;
+                data.battleMode = false;
                 clearBlindness(player);
                 applyFormStats(player, false);
                 sendForm(player, false);
@@ -619,7 +690,7 @@ public final class WardenForm {
         if (data.stamina <= 0) {
             data.stamina = 0;
             data.battleMode = false;
-            revert(player, data, false);
+            revert(player, data, Exit.FORCED);
             player.displayClientMessage(Component.literal(
                     "🦇 Charge empty - Warden form ended.")
                     .withStyle(ChatFormatting.YELLOW), true);

@@ -4,9 +4,9 @@ import com.omni.capability.OmniData;
 import com.omni.network.ModNetwork;
 import com.omni.network.SpendStatPacket;
 import com.omni.power.Ability;
+import com.omni.power.Passives;
 import com.omni.power.Power;
 import com.omni.power.Powers;
-import com.omni.power.Passives;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -17,297 +17,557 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * K screen, two pages (tab buttons on top):
- *
- * Page 0 "Stats" (parchment): left = stat points + Health/Stamina/
- * Regen/Power rows with [+] buttons; right = power logo, mastery/
- * character EXP bars, moves list (5 moves, unlock by mastery -
- * v2.1.0 removed the branching skill tree) with ability icons.
- * Hovering a move shows its description + stamina cost.
- *
- * Page 1 "Passives" (dark): simple list of mastery passives
- * (M10..M100 capstone), unlocked ones lit, locked dimmed.
- * Nothing to click or choose - they unlock automatically.
+ * K screen (v3.3.0 clean redesign): one responsive dark
+ * panel that fits any GUI scale - header (power, mastery,
+ * level, tabs), left column = stat points + 6 Souls-like
+ * stat rows (Vigor/Endurance/Strength/Dexterity/Power/Regen)
+ * with [+] buttons + HP/heal summary, right column =
+ * mastery/level bars + 5 move rows (icon, name, cost,
+ * hover tooltip). Passives tab = clean unlock list.
+ * No overlap: fixed row heights, text clipped to columns.
  */
 public class OmniScreen extends Screen {
-    private static final ResourceLocation PARCHMENT =
-            new ResourceLocation("omni", "textures/gui/parchment.png");
-    private static final int PANEL_W = 360, PANEL_H = 226;
-    private static final int INK = 0xFF3B2A1A;      // dark brown ink
-    private static final int INK_SOFT = 0xFF6B5138;
-    private static final int INK_FAINT = 0xFF9A7F5E;
+    private static final int BG = 0xF214141C;
+    private static final int HEADER = 0xFF1D1D2A;
+    private static final int ROW = 0xFF1A1A26;
+    private static final int ROW_HOVER = 0xFF26263A;
+    private static final int BORDER = 0xFF3A3A4E;
+    private static final int TEXT = 0xFFFFFFFF;
+    private static final int SOFT = 0xFFB8B8CC;
+    private static final int FAINT = 0xFF7A7A92;
+    private static final int GOLD = 0xFFFFC94D;
 
     private int page = 0; // 0 stats, 1 passives
     private final List<Button> plusButtons = new ArrayList<>();
-    private Button statsTab, passivesTab;
+    private final List<Button> minusButtons = new ArrayList<>();
+    private Button statsTab, passivesTab, respecButton;
+    private Button undoButton, redoButton;
+    private boolean respecArmed = false;
+    // Session undo/redo history for stat +/- (survives
+    // closing/reopening K, cleared by respec). Each entry
+    // is {statId, delta} where delta +1 = added, -1 = refunded.
+    private static final java.util.Deque<int[]> UNDO =
+            new java.util.ArrayDeque<>();
+    private static final java.util.Deque<int[]> REDO =
+            new java.util.ArrayDeque<>();
+
+    private static void sendStatChange(int stat, int delta,
+                                       boolean record) {
+        ModNetwork.CHANNEL.sendToServer(new SpendStatPacket(
+                delta > 0 ? stat : stat + 10));
+        if (record) {
+            UNDO.push(new int[]{stat, delta});
+            REDO.clear();
+        }
+    }
 
     public OmniScreen() {
         super(Component.literal("Omni"));
     }
 
-    private int panelX() { return (width - PANEL_W) / 2; }
-    private int panelY() { return (height - PANEL_H) / 2; }
-    /** Y of stat row i (0=Health,1=Stamina,2=Regen,3=Power). */
-    private int statRowY(int i) { return panelY() + 66 + i * 36; }
+    private int panelW() { return Math.min(420, width - 8); }
+    private int panelH() { return Math.min(252, height - 8); }
+    private int panelX() { return (width - panelW()) / 2; }
+    private int panelY() { return (height - panelH()) / 2; }
+    private int leftW() {
+        return Math.max(132, Math.min(196, panelW() * 46 / 100));
+    }
+    // Responsive metrics: GUI scale 4 on 720p gives ~180px
+    // gui height, so header/rows/footer all compact down.
+    // Nothing overlaps at any scale 1-4.
+    private boolean tiny() { return panelH() < 200; }
+    private boolean compact() { return panelH() < 240; }
+    private int headerH() { return tiny() ? 30 : compact() ? 34 : 36; }
+    private int statRowH() { return tiny() ? 16 : compact() ? 19 : 21; }
+    private int statsTop() {
+        return panelY() + headerH() + (tiny() ? 16 : compact() ? 28 : 36);
+    }
+    /** Display order -> stat id (0 Vigor,1 Endurance,2 Regen,
+     *  3 Power,4 Strength,5 Dexterity). */
+    private static final int[] STAT_ORDER = {0, 1, 4, 5, 3, 2};
+    private int statRowY(int i) { return statsTop() + i * statRowH(); }
 
     @Override
     protected void init() {
         plusButtons.clear();
-        for (int i = 0; i < 4; i++) {
-            final int stat = i;
-            Button b = Button.builder(Component.literal("+"),
-                            btn -> ModNetwork.CHANNEL.sendToServer(new SpendStatPacket(stat)))
-                    .bounds(panelX() + 148, statRowY(i) - 2, 16, 16)
+        minusButtons.clear();
+        int px = panelX(), py = panelY();
+        int btn = tiny() ? 13 : 15;
+        for (int i = 0; i < 6; i++) {
+            final int stat = STAT_ORDER[i];
+            int y = statRowY(i) + (statRowH() - btn) / 2 - 1;
+            Button minus = Button.builder(Component.literal("-"),
+                            b -> sendStatChange(stat, -1, true))
+                    .bounds(px + leftW() - 10 - btn * 2 - 2, y, btn, btn)
                     .build();
-            plusButtons.add(b);
-            addRenderableWidget(b);
+            Button plus = Button.builder(Component.literal("+"),
+                            b -> sendStatChange(stat, 1, true))
+                    .bounds(px + leftW() - 10 - btn, y, btn, btn)
+                    .build();
+            minusButtons.add(minus);
+            plusButtons.add(plus);
+            addRenderableWidget(minus);
+            addRenderableWidget(plus);
         }
+        // Undo / Redo arrows, top of the stats column.
+        int arrowY = py + headerH() + 2;
+        undoButton = Button.builder(Component.literal("\u2190"),
+                        b -> {
+                            if (UNDO.isEmpty()) return;
+                            int[] a = UNDO.pop();
+                            sendStatChange(a[0], -a[1], false);
+                            REDO.push(a);
+                        })
+                .bounds(px + leftW() - 46, arrowY, 17, 13).build();
+        redoButton = Button.builder(Component.literal("\u2192"),
+                        b -> {
+                            if (REDO.isEmpty()) return;
+                            int[] a = REDO.pop();
+                            sendStatChange(a[0], a[1], false);
+                            UNDO.push(a);
+                        })
+                .bounds(px + leftW() - 27, arrowY, 17, 13).build();
+        addRenderableWidget(undoButton);
+        addRenderableWidget(redoButton);
+        int tabW = panelW() < 340 ? 50 : 66;
         statsTab = Button.builder(Component.literal("Stats"),
-                        btn -> page = 0)
-                .bounds(panelX() + PANEL_W - 152, panelY() - 24, 72, 20).build();
+                        btn2 -> page = 0)
+                .bounds(px + panelW() - tabW * 2 - 14,
+                        py + (headerH() - 18) / 2, tabW, 18).build();
         passivesTab = Button.builder(Component.literal("Passives"),
-                        btn -> page = 1)
-                .bounds(panelX() + PANEL_W - 76, panelY() - 24, 76, 20).build();
+                        btn2 -> page = 1)
+                .bounds(px + panelW() - tabW - 8,
+                        py + (headerH() - 18) / 2, tabW, 18).build();
         addRenderableWidget(statsTab);
         addRenderableWidget(passivesTab);
+        respecButton = Button.builder(Component.literal("Free Respec"),
+                        btn2 -> {
+                            if (!respecArmed) {
+                                respecArmed = true;
+                                btn2.setMessage(Component.literal("Sure? Click again"));
+                            } else {
+                                respecArmed = false;
+                                btn2.setMessage(Component.literal("Free Respec"));
+                                UNDO.clear();
+                                REDO.clear();
+                                ModNetwork.CHANNEL.sendToServer(
+                                        new SpendStatPacket(9)); // respec
+                            }
+                        })
+                .bounds(px + 8, py + panelH() - 20, 92, 16).build();
+        addRenderableWidget(respecButton);
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics g, int mouseX, int mouseY,
+                       float partialTick) {
         renderBackground(g);
         OmniData d = ClientData.DATA;
-        int px = panelX(), py = panelY();
-        List<Component> tooltip;
+        int px = panelX(), py = panelY(), pw = panelW(), ph = panelH();
+        Power power = d.isAwakened() ? Powers.byId(d.powerId) : null;
+        int accent = power != null ? 0xFF000000 | power.color() : GOLD;
 
-        if (page == 0) {
-            // parchment background (texture 668x421, torn edges transparent)
-            g.blit(PARCHMENT, px, py, PANEL_W, PANEL_H, 0f, 0f, 668, 421, 668, 421);
-            g.fill(px + 172, py + 26, px + 173, py + PANEL_H - 26, 0x553B2A1A);
-            renderStats(g, d, px, py);
-            tooltip = renderPower(g, d, px, py, mouseX, mouseY);
+        // Panel + header
+        g.fill(px, py, px + pw, py + ph, BG);
+        g.fill(px, py, px + pw, py + headerH(), HEADER);
+        g.fill(px, py + headerH(), px + pw, py + headerH() + 1, accent);
+        border(g, px, py, pw, ph, BORDER);
+        if (power != null) {
+            int icon = headerH() - 8;
+            g.blit(new ResourceLocation("omni",
+                            "textures/gui/power/" + power.id() + ".png"),
+                    px + 8, py + 4, icon, icon, 0f, 0f, 64, 64, 64, 64);
+            int mastery = d.masteryLevel(power.id());
+            int headTextW = pw - (icon + 20) - 150;
+            g.drawString(font, clip(power.displayName(), headTextW),
+                    px + icon + 14, py + 5, TEXT, true);
+            g.drawString(font, clip("Mastery " + mastery + "/100 · Lv "
+                            + d.peakLevel
+                            + (d.battleMode ? " · BATTLE" : " · Normal"),
+                            headTextW),
+                    px + icon + 14, py + headerH() - 13, SOFT, true);
         } else {
-            tooltip = renderPassives(g, d, px, py, mouseX, mouseY);
+            g.drawString(font, "No Main Power yet", px + 12, py + 5,
+                    TEXT, true);
+            g.drawString(font, "Survive near death to awaken",
+                    px + 12, py + headerH() - 13, SOFT, true);
         }
 
-        for (Button b : plusButtons) {
+        List<Component> tooltip = page == 0
+                ? renderStatsPage(g, d, power, accent, mouseX, mouseY)
+                : renderPassivesPage(g, d, power, accent, mouseX, mouseY);
+
+        for (int i = 0; i < plusButtons.size(); i++) {
+            int stat = STAT_ORDER[i];
+            Button b = plusButtons.get(i);
             b.visible = page == 0;
-            b.active = d.statPoints > 0;
+            b.active = d.statPoints > 0
+                    && d.statValue(stat) < OmniData.STAT_CAPS[stat];
+            Button m = minusButtons.get(i);
+            m.visible = page == 0;
+            m.active = d.statValue(stat) > 0;
+        }
+        if (undoButton != null) {
+            undoButton.visible = page == 0;
+            undoButton.active = !UNDO.isEmpty();
+            redoButton.visible = page == 0;
+            redoButton.active = !REDO.isEmpty();
+        }
+        if (respecButton != null) {
+            respecButton.visible = page == 0;
+            respecButton.active = d.spentStatPoints() > 0;
         }
         statsTab.active = page != 0;
         passivesTab.active = page != 1;
         super.render(g, mouseX, mouseY, partialTick);
-
-        if (tooltip != null) g.renderComponentTooltip(font, tooltip, mouseX, mouseY);
+        if (tooltip != null) {
+            g.renderComponentTooltip(font, tooltip, mouseX, mouseY);
+        }
     }
 
-    private void renderStats(GuiGraphics g, OmniData d, int px, int py) {
-        int x = px + 30;
-        g.drawString(font, "STATS", x, py + 24, INK, false);
-        g.drawString(font, "Stat Points: " + d.statPoints, x, py + 38,
-                d.statPoints > 0 ? 0xFF8A5A00 : INK_SOFT, false);
-
-        String[] names = {"Health", "Stamina", "Regen", "Power"};
+    private List<Component> renderStatsPage(GuiGraphics g, OmniData d,
+                                            Power power, int accent,
+                                            int mouseX, int mouseY) {
+        int px = panelX(), py = panelY(), pw = panelW(), ph = panelH();
+        int lx = px + 12, lw = leftW() - 24;
+        int titleY = py + headerH() + 4;
+        // ---- left: stats ----
+        g.drawString(font, "STATS", lx, titleY, TEXT, true);
+        String pts = d.statPoints + " pts";
+        g.drawString(font, pts,
+                px + leftW() - 52 - font.width(pts), titleY,
+                d.statPoints > 0 ? GOLD : FAINT, true);
+        // Next stat points progress: short line, clipped to
+        // the left column (never into the right panel).
+        int need = OmniData.xpForCharLevel(d.charLevel);
+        int nextMilestone = -1;
+        if (power != null) {
+            int mNow = d.masteryLevel(power.id());
+            for (int mm : OmniData.MASTERY_POINT_MILESTONES) {
+                if (mNow < mm) { nextMilestone = mm; break; }
+            }
+        }
+        String lvLine = "Lv " + (d.charLevel + 1) + " +2pts ("
+                + d.charXp + "/" + need + ")"
+                + (nextMilestone > 0 ? " · M" + nextMilestone + " +2" : "")
+                + " · gate M" + OmniData.statLevelCap(
+                        power != null ? d.masteryLevel(power.id()) : 0);
+        List<Component> statTooltip = null;
+        if (!tiny()) {
+            g.drawString(font, clip(lvLine, leftW() - 20), lx,
+                    titleY + 11, SOFT, true);
+            int barY = statsTop() - 6;
+            g.fill(lx, barY, lx + lw, barY + 3, 0xFF2A2A38);
+            g.fill(lx, barY,
+                    lx + (int) (lw * Math.min(1f,
+                            d.charXp / (float) need)),
+                    barY + 3, GOLD);
+            if (mouseX >= lx && mouseX < px + leftW() - 8
+                    && mouseY >= titleY + 10 && mouseY < titleY + 21) {
+                statTooltip = List.of(
+                        Component.literal(lvLine),
+                        Component.literal("Char level +2 pts, mastery "
+                                + "milestones +2, boss kill +2. "
+                                + "110 total, cap 40/stat, tiers 20/35."));
+            }
+        }
+        // Undo/redo tooltips.
+        if (undoButton != null && undoButton.isHovered()) {
+            statTooltip = List.of(Component.literal("Undo last stat change"));
+        }
+        if (redoButton != null && redoButton.isHovered()) {
+            statTooltip = List.of(Component.literal("Redo stat change"));
+        }
+        // Souls-like 6 stats, ONE line per row: chip + name +
+        // points/bonus + [-] [+] buttons. No overlap.
+        String[] names = {"Vigor", "Endurance", "Strength",
+                "Dexterity", "Power", "Regen"};
+        String[] chips = {"V", "E", "S", "D", "P", "R"};
+        int[] chipColors = {0xFFD64545, 0xFF45C46A, 0xFFE08A3C,
+                0xFF3CC8C8, 0xFF9B5DE5, 0xFFF15BB5};
         String[] values = {
-                "+" + d.statHealth + " (" + (20 + d.statHealth * 2
-                        + (int) OmniData.levelHealthBonus(d.peakLevel)) + " HP)",
-                "+" + d.statStamina + " (" + (int) d.maxStamina() + ")",
-                "+" + d.statRegen + " (" + String.format("%.1f", d.staminaRegenPerSecond()) + "/s)",
-                "+" + d.statPower + " (x" + String.format("%.2f", d.powerScale()) + ")"};
-        String[] effects = {"+2 max health / point", "+15 max stamina / point",
-                "+0.6 stamina/s / point", "+6% ability damage / point"};
-        for (int i = 0; i < 4; i++) {
+                d.statHealth + "/40 +" + String.format("%.1f", d.healthStatBonus()) + " HP",
+                d.statStamina + "/40 " + (int) d.maxStamina() + "st",
+                d.statStrength + "/40 +" + (int) d.strengthBonusPct() + "% mel",
+                d.statDexterity + "/40 +" + (int) d.dexSpeedPct() + "% spd",
+                d.statPower + "/40 +" + (int) d.powerStatBonusPct() + "% abil",
+                d.statRegen + "/40 +" + String.format("%.2f", d.regenHpPerSecond()) + " HP/s"};
+        int btn = tiny() ? 13 : 15;
+        int textRight = px + leftW() - 14 - btn * 2;
+        for (int i = 0; i < 6; i++) {
             int y = statRowY(i);
-            g.drawString(font, names[i], x, y, INK, false);
-            g.drawString(font, values[i], x + 50, y, INK_SOFT, false);
-            g.drawString(font, effects[i], x, y + 12, INK_FAINT, false);
+            boolean hover = mouseX >= px + 8 && mouseX < px + leftW() - 6
+                    && mouseY >= y && mouseY < y + statRowH() - 2;
+            g.fill(px + 8, y, px + leftW() - 6, y + statRowH() - 2,
+                    hover ? ROW_HOVER : ROW);
+            int chip = Math.min(13, statRowH() - 4);
+            g.fill(lx, y + 2, lx + chip, y + 2 + chip, chipColors[i]);
+            g.drawCenteredString(font, chips[i], lx + chip / 2 + 1,
+                    y + 3, 0xFFFFFFFF);
+            int nameX = lx + chip + 4;
+            int nameW = font.width(names[i]);
+            g.drawString(font, names[i], nameX, y + 3, TEXT, true);
+            int valX = nameX + nameW + 5;
+            if (valX < textRight - 18) {
+                g.drawString(font, clip(values[i], textRight - valX),
+                        valX, y + 3, SOFT, true);
+            }
+            if (hover) statTooltip = statTooltip(d, STAT_ORDER[i]);
         }
-        g.drawString(font, "Level " + d.peakLevel + " (XP level, never drops)", x, py + PANEL_H - 42, INK, false);
-        g.drawString(font, "Max HP bonus: +" + (int) OmniData.levelHealthBonus(d.peakLevel)
-                + "  Heal: " + (d.healUnlocked
-                        ? "+" + (int) OmniData.healAmount(d.peakLevel) + " HP [" + ClientSetup.keyName(ClientSetup.HEAL) + "]"
-                        : "locked"), x, py + PANEL_H - 30, INK_SOFT, false);
-        g.drawString(font, d.healUnlocked
-                        ? "Healing unlocked forever 💚"
-                        : "Heal quest: Witches " + d.witchKills + "/3, Golems "
-                                + d.golemKills + "/2",
-                x, py + PANEL_H - 18, d.healUnlocked ? 0xFF2E7D32 : INK_SOFT, false);
-    }
-
-    /** @return tooltip lines if the mouse hovers a move, else null. */
-    private List<Component> renderPower(GuiGraphics g, OmniData d, int px, int py,
-                                        int mouseX, int mouseY) {
-        int x = px + 188;              // right column left edge
-        int colW = PANEL_W - 188 - 26; // usable width
-        int cx = x + colW / 2;
-
-        if (!d.isAwakened() || Powers.byId(d.powerId) == null) {
-            g.drawCenteredString(font, "No Main Power yet", cx, py + 56, INK);
-            g.drawCenteredString(font, "Survive near death...", cx, py + 70, 0xFF8A5A00);
-            g.drawCenteredString(font, "Almost die...", cx, py + 86, INK_SOFT);
-            g.drawCenteredString(font, "sometimes awaken.", cx, py + 98, INK_SOFT);
-            g.drawCenteredString(font, "What nearly kills", cx, py + 110, INK_SOFT);
-            g.drawCenteredString(font, "you decides it.", cx, py + 124, INK_SOFT);
-            g.drawCenteredString(font, "One power. Permanent.", cx, py + 144, INK);
-            return null;
+        // Footer above the respec button: HP + heal, one or
+        // two short lines, never under the button.
+        int footY = statRowY(5) + statRowH() + 3;
+        String heal = d.healUnlocked
+                ? "heal ~" + String.format("%.1f",
+                        d.healRatePerSecond()) + " HP/s ["
+                        + ClientSetup.keyName(ClientSetup.HEAL) + "]"
+                : "heal quest W" + d.witchKills + "/3 G"
+                        + d.golemKills + "/2";
+        if (tiny()) {
+            g.drawString(font, clip("N" + (int) d.maxHealth(false)
+                            + "/B" + (int) d.maxHealth(true) + " HP · "
+                            + heal, leftW() - 20),
+                    lx, footY, SOFT, true);
+        } else {
+            g.drawString(font, clip("Normal " + (int) d.maxHealth(false)
+                            + " HP · Battle " + (int) d.maxHealth(true)
+                            + " HP", leftW() - 20),
+                    lx, footY, SOFT, true);
+            g.drawString(font, clip("Hold " + heal, leftW() - 20),
+                    lx, footY + 11,
+                    d.healUnlocked ? 0xFF55FF88 : FAINT, true);
         }
 
-        Power power = Powers.byId(d.powerId);
+        // divider
+        g.fill(px + leftW(), py + headerH() + 6, px + leftW() + 1, py + ph - 8,
+                BORDER);
+
+        // ---- right: bars + moves ----
+        int rx = px + leftW() + 14;
+        int rw = pw - leftW() - 26;
+        if (power == null) {
+            g.drawCenteredString(font, "One power. Permanent.",
+                    rx + rw / 2, py + ph / 2 - 16, SOFT);
+            g.drawCenteredString(font, "What nearly kills you",
+                    rx + rw / 2, py + ph / 2, FAINT);
+            g.drawCenteredString(font, "decides what you become.",
+                    rx + rw / 2, py + ph / 2 + 12, FAINT);
+            return statTooltip;
+        }
         int mastery = d.masteryLevel(power.id());
-
-        // power logo (64x64 detailed icon, v2.8.1), centred at the top
-        ResourceLocation logo = new ResourceLocation("omni",
-                "textures/gui/power/" + power.id() + ".png");
-        g.blit(logo, cx - 20, py + 14, 40, 40, 0f, 0f, 64, 64, 64, 64);
-        g.drawCenteredString(font, "Main Power: " + power.displayName(), cx, py + 58,
-                0xFF000000 | darken(power.color()));
         if (mastery >= 100) {
-            g.drawCenteredString(font, "★ " + power.capstoneTitle() + " ★",
-                    cx, py + 68, 0xFF8A5A00);
+            g.drawString(font, clip("★ " + power.capstoneTitle() + " ★",
+                    rw - 44), rx, titleY, GOLD, true);
+        } else {
+            g.drawString(font, "MOVES", rx, titleY, TEXT, true);
         }
+        String mxp = mastery >= 100 ? "MAX"
+                : d.masteryXp(power.id()) + "/"
+                        + OmniData.xpForMasteryLevel(mastery) + " XP";
+        g.drawString(font, mxp, rx + rw - font.width(mxp), titleY,
+                FAINT, true);
+        bar(g, rx, titleY + 11, rw, mastery >= 100 ? 1f
+                : (float) d.masteryXp(power.id())
+                        / OmniData.xpForMasteryLevel(mastery), accent);
 
-        // EXP: mastery bar, then character bar
-        int barY = py + 80;
-        g.drawString(font, "Mastery " + mastery + "/" + OmniData.MAX_MASTERY,
-                x, barY, INK, false);
-        boolean maxed = mastery >= OmniData.MAX_MASTERY;
-        String mxp = maxed ? "MAX"
-                : d.masteryXp(power.id()) + "/" + OmniData.xpForMasteryLevel(mastery);
-        g.drawString(font, mxp, x + colW - font.width(mxp), barY, INK_SOFT, false);
-        expBar(g, x, barY + 11, colW,
-                maxed ? 1f : (float) d.masteryXp(power.id())
-                        / OmniData.xpForMasteryLevel(mastery),
-                0xFF000000 | power.color());
-
-        int charY = barY + 22;
-        g.drawString(font, "Lv " + d.peakLevel, x, charY, INK, false);
-        String cxp = d.charXp + "/" + OmniData.xpForCharLevel(d.charLevel);
-        g.drawString(font, cxp, x + colW - font.width(cxp), charY, INK_SOFT, false);
-        expBar(g, x, charY + 11, colW,
-                (float) d.charXp / OmniData.xpForCharLevel(d.charLevel), 0xFF7A9A3B);
-
-        // moves list with ability icons + hover tooltips
-        int moveY = charY + 26;
-        g.drawString(font, "MOVES", x, moveY, INK, false);
-        moveY += 13;
         List<Component> tooltip = null;
-        java.util.List<Ability> visible = power.abilities(); // 5 moves
+        int moveY = statsTop();
+        int rowH = Math.max(20, (py + ph - 8 - moveY) / 5);
+        List<Ability> visible = power.abilities();
         for (int i = 0; i < visible.size(); i++) {
             Ability a = visible.get(i);
-            int iconIdx = i;
             boolean unlocked = mastery >= a.unlockMastery();
-            boolean hovered = mouseX >= x - 4 && mouseX < x + colW + 4
-                    && mouseY >= moveY - 2 && mouseY < moveY + 14;
-            if (hovered) g.fill(x - 4, moveY - 2, x + colW + 4, moveY + 14, 0x223B2A1A);
-            // ability icon
+            boolean hovered = mouseX >= rx - 4 && mouseX < rx + rw + 4
+                    && mouseY >= moveY && mouseY < moveY + rowH - 3;
+            g.fill(rx - 4, moveY, rx + rw + 4, moveY + rowH - 3,
+                    hovered ? ROW_HOVER : ROW);
+            if (i == d.selectedSlot) {
+                g.fill(rx - 4, moveY, rx - 2, moveY + rowH - 3, accent);
+            }
             g.blit(new ResourceLocation("omni",
-                            "textures/gui/ability/" + power.id() + "_" + iconIdx + ".png"),
-                    x, moveY - 1, 14, 14, 0f, 0f, 64, 64, 64, 64);
-            if (!unlocked) g.fill(x, moveY - 1, x + 14, moveY + 13, 0x88000000);
-            String line = (i == d.selectedSlot ? "> " : "  ") + a.name();
-            g.drawString(font, line, x + 17, moveY + 2,
-                    unlocked ? INK : INK_FAINT, false);
+                            "textures/gui/ability/" + power.id()
+                                    + "_" + i + ".png"),
+                    rx + 2, moveY + 3, 18, 18, 0f, 0f, 64, 64, 64, 64);
+            if (!unlocked) {
+                g.fill(rx + 2, moveY + 3, rx + 20, moveY + 21, 0x99000000);
+            }
             String cost = unlocked
-                    ? (int) OmniData.effectiveCost(a.staminaCost(), mastery) + " stam"
+                    ? (int) OmniData.effectiveCost(a.staminaCost(), mastery)
+                            + " stam"
                     : "M" + a.unlockMastery();
-            g.drawString(font, cost, x + colW - font.width(cost), moveY + 2,
-                    unlocked ? INK_SOFT : INK_FAINT, false);
+            int costW = font.width(cost);
+            g.drawString(font, clip(a.name(), rw - 30 - costW),
+                    rx + 26, moveY + 4, unlocked ? TEXT : FAINT, true);
+            g.drawString(font, cost, rx + rw - costW, moveY + 4,
+                    unlocked ? SOFT : FAINT, true);
+            g.drawString(font, unlocked
+                            ? (i == 4 ? "ULTIMATE"
+                                : i == 0 ? "Slot 1 · no cooldown"
+                                : "Slot " + (i + 1))
+                            : "Locked",
+                    rx + 26, moveY + 15, i == 4 ? GOLD : FAINT, true);
             if (hovered) {
                 tooltip = new ArrayList<>();
                 tooltip.add(Component.literal(a.name()));
-                if (!a.description().isEmpty())
-                    tooltip.add(Component.literal(ClientSetup.fillKeys(a.description())));
-                tooltip.add(Component.literal("Stamina cost: "
-                        + (int) OmniData.effectiveCost(a.staminaCost(), mastery)));
-                if (!unlocked)
-                    tooltip.add(Component.literal("Locked - needs Mastery "
-                            + a.unlockMastery()));
+                if (!a.description().isEmpty()) {
+                    tooltip.add(Component.literal(
+                            ClientSetup.fillKeys(a.description())));
+                }
+                tooltip.add(Component.literal("Stamina: "
+                        + (int) OmniData.effectiveCost(
+                                a.staminaCost(), mastery)
+                        + " (only spent if it fires)"));
+                if (!unlocked) {
+                    tooltip.add(Component.literal("Needs Mastery "
+                            + a.unlockMastery() + " (you: " + mastery + ")"));
+                }
             }
-            moveY += 16;
+            moveY += rowH;
         }
-        return tooltip;
+        return statTooltip != null ? statTooltip : tooltip;
     }
 
-    // ------------------------------------------------------------------
-    // Passives page: simple list (v2.1.0, replaces the skill tree).
-    // Passives unlock automatically by mastery - nothing to choose.
-    // ------------------------------------------------------------------
-    private List<Component> renderPassives(GuiGraphics g, OmniData d, int px, int py,
-                                           int mouseX, int mouseY) {
-        g.fill(px, py, px + PANEL_W, py + PANEL_H, 0xFF14101F);
-        g.fill(px, py, px + PANEL_W, py + 40, 0xFF1D1530);
-        g.fill(px, py, px + PANEL_W, py + 2, 0xFF8E86B8);
-        g.fill(px, py + PANEL_H - 2, px + PANEL_W, py + PANEL_H, 0xFF8E86B8);
-        g.fill(px, py, px + 2, py + PANEL_H, 0xFF8E86B8);
-        g.fill(px + PANEL_W - 2, py, px + PANEL_W, py + PANEL_H, 0xFF8E86B8);
+    /** Exact current + next-point values (soft tiers 20/35). */
+    private List<Component> statTooltip(OmniData d, int stat) {
+        int pts = d.statValue(stat);
+        List<Component> lines = new ArrayList<>();
+        String tier = pts >= 40 ? "MAX (cap 40)"
+                : pts < 20 ? "full value tier"
+                : pts < 35 ? "soft tier (reduced)" : "deep soft tier";
+        switch (stat) {
+            case 0 -> {
+                lines.add(Component.literal("Vigor " + pts + "/40 - max HP"));
+                lines.add(Component.literal("Now: +" + String.format("%.1f", d.healthStatBonus()) + " HP"));
+                lines.add(Component.literal("Next point: +" + String.format("%.2f", OmniData.tierNextValue(pts, 0.90f, 0.65f, 0.35f)) + " HP (" + tier + ")"));
+            }
+            case 1 -> {
+                lines.add(Component.literal("Endurance " + pts + "/40 - stamina"));
+                lines.add(Component.literal("Now: max " + (int) d.maxStamina() + ", regen " + String.format("%.1f", d.staminaRegenPerSecond()) + "/s, knockback resist +" + String.format("%.3f", d.enduranceKbResist())));
+                lines.add(Component.literal("Next point: +" + String.format("%.2f", OmniData.tierNextValue(pts, 2.5f, 1.75f, 1.0f)) + " max stamina (" + tier + ")"));
+            }
+            case 4 -> {
+                lines.add(Component.literal("Strength " + pts + "/40 - melee/thrown"));
+                lines.add(Component.literal("Now: +" + String.format("%.1f", d.strengthBonusPct()) + "% melee, thrown, boulder, hands; knockback +" + String.format("%.3f", d.strengthKnockback())));
+                lines.add(Component.literal("Next point: +" + String.format("%.2f", OmniData.tierNextValue(pts, 1.3f, 0.8f, 0.4f)) + "% damage (" + tier + ", cap +40%)"));
+            }
+            case 5 -> {
+                lines.add(Component.literal("Dexterity " + pts + "/40 - speed"));
+                lines.add(Component.literal("Now: +" + String.format("%.1f", d.dexSpeedPct()) + "% move/attack/projectile speed, -" + String.format("%.1f", d.dexCooldownReductionPct()) + "% cooldowns"));
+                lines.add(Component.literal("Next point: +" + String.format("%.2f", OmniData.tierNextValue(pts, 0.65f, 0.4f, 0.2f)) + "% speed (" + tier + ", cap +20%)"));
+            }
+            case 3 -> {
+                lines.add(Component.literal("Power " + pts + "/40 - ability damage"));
+                lines.add(Component.literal("Now: +" + String.format("%.1f", d.powerStatBonusPct()) + "% ability dmg, +" + String.format("%.1f", d.powerStatBonusPct() / 2) + "% heal"));
+                lines.add(Component.literal("Next point: +" + String.format("%.2f", OmniData.tierNextValue(pts, 1.3f, 0.8f, 0.4f)) + "% ability dmg (" + tier + ", cap +40%)"));
+            }
+            default -> {
+                lines.add(Component.literal("Regen " + pts + "/40 - HP regen"));
+                lines.add(Component.literal("Now: +" + String.format("%.2f", d.regenHpPerSecond()) + " HP/s, heal channel x" + String.format("%.2f", d.healMul())));
+                lines.add(Component.literal("Next point: +" + String.format("%.3f", OmniData.tierNextValue(pts, 0.050f, 0.035f, 0.020f)) + " HP/s (" + tier + ")"));
+            }
+        }
+        lines.add(Component.literal("110 total points - cannot max all 6"));
+        return lines;
+    }
 
-        if (!d.isAwakened() || Powers.byId(d.powerId) == null) {
-            g.drawCenteredString(font, "No power yet - survive near death to awaken", px + PANEL_W / 2,
-                    py + 100, 0xFFE8E4FF);
+    private List<Component> renderPassivesPage(GuiGraphics g, OmniData d,
+                                               Power power, int accent,
+                                               int mouseX, int mouseY) {
+        int px = panelX(), py = panelY(), pw = panelW(), ph = panelH();
+        if (power == null) {
+            g.drawCenteredString(font,
+                    "Awaken a Main Power to see passives",
+                    px + pw / 2, py + ph / 2, SOFT);
             return null;
         }
-        Power power = Powers.byId(d.powerId);
         int mastery = d.masteryLevel(power.id());
-        int accent = 0xFF000000 | power.color();
-
-        g.drawString(font, power.displayName() + " — Passives",
-                px + 16, py + 12, 0xFFFFFFFF, true);
-        String mText = "Mastery " + mastery + "/100";
-        g.drawString(font, mText, px + PANEL_W - 16 - font.width(mText),
-                py + 12, accent, true);
-        g.fill(px + 16, py + 26, px + PANEL_W - 16, py + 28, 0xFF332A52);
-        g.fill(px + 16, py + 26,
-                px + 16 + (PANEL_W - 32) * Math.min(100, mastery) / 100,
-                py + 28, accent);
-
+        List<Passives.Passive> list = Passives.forPower(power);
+        int y = py + headerH() + 8;
+        int rowH = Math.max(20, (ph - headerH() - 30) / Math.max(1, list.size()));
         List<Component> tooltip = null;
-        int y = py + 40;
-        for (Passives.Passive passive : Passives.forPower(power)) {
+        for (Passives.Passive passive : list) {
             boolean unlocked = mastery >= passive.mastery();
-            boolean hovered = mouseX >= px + 12 && mouseX < px + PANEL_W - 12
-                    && mouseY >= y - 2 && mouseY < y + 20;
-            if (hovered) g.fill(px + 12, y - 2, px + PANEL_W - 12, y + 20, 0xFF1D1530);
+            boolean hovered = mouseX >= px + 10
+                    && mouseX < px + pw - 10
+                    && mouseY >= y && mouseY < y + rowH - 3;
+            g.fill(px + 10, y, px + pw - 10, y + rowH - 3,
+                    hovered ? ROW_HOVER : ROW);
             if (unlocked) {
-                g.fill(px + 14, y - 1, px + 36, y + 21, 0x66000000 | power.color());
+                g.fill(px + 10, y, px + 12, y + rowH - 3, accent);
             }
-            g.blit(new ResourceLocation("omni", "textures/gui/" + passive.iconPath()),
-                    px + 16, y, 18, 18, 0f, 0f, 32, 32, 32, 32);
-            if (!unlocked) g.fill(px + 16, y, px + 34, y + 18, 0x990A0814);
-            g.drawString(font, (unlocked ? "✔ " : "") + passive.name(),
-                    px + 42, y + 1, unlocked ? 0xFFFFFFFF : 0xFF8E86B8, true);
-            g.drawString(font, passive.description(),
-                    px + 42, y + 11, unlocked ? 0xFFCFC8E8 : 0xFF665F85, true);
+            g.blit(new ResourceLocation("omni",
+                            "textures/gui/" + passive.iconPath()),
+                    px + 16, y + 3, 18, 18, 0f, 0f, 32, 32, 32, 32);
+            if (!unlocked) {
+                g.fill(px + 16, y + 3, px + 34, y + 21, 0x99000000);
+            }
             String req = "M" + passive.mastery();
-            g.drawString(font, req, px + PANEL_W - 16 - font.width(req),
-                    y + 5, unlocked ? accent : 0xFF8E86B8, true);
+            int reqW = font.width(req);
+            g.drawString(font,
+                    clip((unlocked ? "✔ " : "") + passive.name(),
+                            pw - 70 - reqW),
+                    px + 42, y + 3, unlocked ? TEXT : FAINT, true);
+            String desc = passive.description();
+            // Spectral Soul Sword row shows the LIVE timer.
+            if (power.id().equals("spectral")
+                    && passive.name().equals("Soul Sword")) {
+                desc = !d.soulSwordEnabled
+                        ? "OFF - auto-summon paused (double-sneak to toggle)"
+                        : d.spectralSwordSeconds > 0
+                        ? "\u25c6 ACTIVE - " + d.spectralSwordSeconds
+                                + "s left (auto-slash + deflect)"
+                        : d.spectralSwordCooldownSeconds > 0
+                        ? "\u25c6 Cooldown - "
+                                + d.spectralSwordCooldownSeconds
+                                + "s (then enter Battle / hostile near)"
+                        : "\u25c6 Ready - enter Battle mode to summon";
+            }
+            g.drawString(font, clip(desc, pw - 70 - reqW),
+                    px + 42, y + 14,
+                    passive.name().equals("Soul Sword")
+                            && d.spectralSwordSeconds > 0
+                            ? 0xFFD8BFF6
+                            : unlocked ? SOFT : FAINT, true);
+            g.drawString(font, req, px + pw - 16 - reqW, y + 8,
+                    unlocked ? accent : FAINT, true);
             if (hovered) {
                 tooltip = new ArrayList<>();
                 tooltip.add(Component.literal(passive.name()));
                 tooltip.add(Component.literal(passive.description()));
                 tooltip.add(Component.literal(unlocked
-                        ? "Unlocked (Mastery " + passive.mastery() + ")"
-                        : "Locked - needs Mastery " + passive.mastery()
+                        ? "Unlocked at Mastery " + passive.mastery()
+                        : "Needs Mastery " + passive.mastery()
                                 + " (you: " + mastery + ")"));
             }
-            y += 24;
+            y += rowH;
         }
-        g.drawCenteredString(font, "Passives unlock automatically as mastery grows",
-                px + PANEL_W / 2, py + PANEL_H - 14, 0xFF8E86B8);
+        g.drawCenteredString(font,
+                "Passives unlock automatically with mastery",
+                px + pw / 2, py + ph - 14, FAINT);
         return tooltip;
     }
 
-    private void expBar(GuiGraphics g, int x, int y, int w, float frac, int color) {
-        g.fill(x - 1, y - 1, x + w + 1, y + 6, 0xFF3B2A1A);
-        g.fill(x, y, x + w, y + 5, 0xFFC9B18C);
-        int fill = (int) (w * Math.max(0f, Math.min(1f, frac)));
-        if (fill > 0) g.fill(x, y, x + fill, y + 5, color);
+    private String clip(String s, int maxW) {
+        if (font.width(s) <= maxW) return s;
+        while (s.length() > 1 && font.width(s + "…") > maxW) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return s + "…";
     }
 
-    /** Darken a power colour so it reads as ink on parchment. */
-    private static int darken(int rgb) {
-        int r = (int) (((rgb >> 16) & 0xFF) * 0.55f);
-        int gg = (int) (((rgb >> 8) & 0xFF) * 0.55f);
-        int b = (int) ((rgb & 0xFF) * 0.55f);
-        return (r << 16) | (gg << 8) | b;
+    private void bar(GuiGraphics g, int x, int y, int w, float frac,
+                     int color) {
+        g.fill(x, y, x + w, y + 6, 0xFF26263A);
+        int fill = (int) (w * Math.max(0f, Math.min(1f, frac)));
+        if (fill > 0) g.fill(x, y, x + fill, y + 6, color);
+    }
+
+    private void border(GuiGraphics g, int x, int y, int w, int h,
+                        int color) {
+        g.fill(x, y, x + w, y + 1, color);
+        g.fill(x, y + h - 1, x + w, y + h, color);
+        g.fill(x, y, x + 1, y + h, color);
+        g.fill(x + w - 1, y, x + w, y + h, color);
     }
 
     @Override

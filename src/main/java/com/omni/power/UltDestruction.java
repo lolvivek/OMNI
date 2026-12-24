@@ -31,7 +31,10 @@ import java.util.Set;
  *    point on the ground surface, nowhere else.
  *  - Void Grasp: shallow impact crater where the thrown
  *    target actually lands/hits.
- *  - Meteor Fist: wide shallow landing crater at impact.
+ *  - Meteor Fist: MOST destructive ult (v3.2.1, owner):
+ *    deep wide impact crater + radial fissure cracks +
+ *    delayed outer shockwave ring. Terrain only - its
+ *    entity damage was NOT raised to one-shot levels.
  *  - Sonic Boom: tunnel along the beam path only.
  *  - Absolute Zero: NO centre crater. Holes only where each
  *    ice spike pierces the ground + deep-freeze shattering
@@ -78,6 +81,46 @@ public final class UltDestruction {
 
     /** Hard cap on blocks broken per ult impact (server safety). */
     public static final int MAX_BLOCKS = 220;
+    /** Meteor Fist is THE terrain ult: bigger cap, still bounded. */
+    public static final int METEOR_MAX_BLOCKS = 560;
+
+    /** Signature destruction shape per ult (v3.2.1). Pure. */
+    public record Shape(double rx, double ry, int cap,
+                        double hardnessBonus) {}
+    public static final Shape INFERNO = new Shape(4.6, 1.7, 220, 1.0);
+    public static final Shape TEMPEST_MAIN = new Shape(1.8, 0.9, 90, 0);
+    public static final Shape TEMPEST_EXTRA = new Shape(1.0, 0.6, 45, 0);
+    public static final Shape VOID_IMPACT = new Shape(3.4, 1.6, 260, 0);
+    public static final Shape VOID_MASS = new Shape(4.2, 1.8, 340, 0);
+    public static final Shape METEOR = new Shape(6.2, 2.8, 420, 2.5);
+    public static final Shape METEOR_RING = new Shape(7.6, 1.1, 140, 0);
+    public static final Shape SONIC = new Shape(1.45, 1.45, 220, 0);
+    public static final Shape FROST_SPIKE = new Shape(1.0, 1.7, 60, 0);
+    public static final Shape WOOD_BURST = new Shape(1.3, 1.4, 80, 0);
+    /** Spectral Hammer: wide crater r5 depth2.5 + diamond
+     *  sigil diagonal fissures. Total cap 360+~64 fissure
+     *  blocks < Meteor Fist 420+140 (rock stays most
+     *  destructive). Everything except bedrock/unbreakable
+     *  breaks (obsidian too); container contents drop. */
+    public static final Shape SPECTRAL = new Shape(5.0, 2.5, 360, 0);
+    public static final int SPECTRAL_FISSURE_CAP = 72;
+
+    /**
+     * Radial fissure pattern for Meteor Fist (pure): a cell
+     * (dx,dz) cracks if it lies near one of 8 spokes from the
+     * centre, outside the crater core, within fissure reach.
+     * Deterministic wobble so cracks read jagged, not rulered.
+     */
+    public static boolean fissureCell(int dx, int dz) {
+        double dist = Math.hypot(dx, dz);
+        if (dist < 4.5 || dist > 10.5) return false;
+        double ang = Math.atan2(dz, dx);
+        double spoke = Math.PI / 4.0;
+        double off = Math.abs(((ang % spoke) + spoke) % spoke);
+        off = Math.min(off, spoke - off); // radians to nearest spoke
+        double wobble = 0.10 * Math.sin(dist * 1.7 + dx * 0.6);
+        return off * dist < 0.85 + wobble;
+    }
 
     /**
      * Hardest block breakable at {@code dist} from the centre of
@@ -133,19 +176,37 @@ public final class UltDestruction {
      * {@code boom=false} = no explosion sound/shake (ice
      * piercing, roots bursting - those are not explosions).
      */
+    /** All ult terrain changes pass this gate. */
+    static boolean allowed(ServerLevel level, Vec3 center) {
+        if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
+            return false;
+        }
+        if (!com.omni.OmniConfig.ultDestruction()) return false;
+        var spawn = level.getSharedSpawnPos();
+        return !com.omni.OmniConfig.inSpawnProtection(center.x,
+                center.z, spawn.getX(), spawn.getZ(),
+                com.omni.OmniConfig.spawnProtection());
+    }
+
     public static int destroyEllipsoid(ServerLevel level, Vec3 center,
                                        double rx, double ry,
                                        int colorRgb, boolean boom) {
-        if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
-            return 0;
-        }
+        return destroyEllipsoid(level, center, new Shape(rx, ry,
+                MAX_BLOCKS, 0), colorRgb, boom);
+    }
+
+    public static int destroyEllipsoid(ServerLevel level, Vec3 center,
+                                       Shape shape, int colorRgb,
+                                       boolean boom) {
+        double rx = shape.rx(), ry = shape.ry();
+        if (!allowed(level, center)) return 0;
         int r = (int) Math.ceil(Math.max(rx, ry));
         BlockPos c = BlockPos.containing(center);
         int destroyed = 0;
-        int debrisBudget = 260;
-        for (int x = -r; x <= r && destroyed < MAX_BLOCKS; x++) {
-            for (int y = -r; y <= r && destroyed < MAX_BLOCKS; y++) {
-                for (int z = -r; z <= r && destroyed < MAX_BLOCKS; z++) {
+        int debrisBudget = Math.min(420, shape.cap() * 2);
+        for (int x = -r; x <= r && destroyed < shape.cap(); x++) {
+            for (int y = -r; y <= r && destroyed < shape.cap(); y++) {
+                for (int z = -r; z <= r && destroyed < shape.cap(); z++) {
                     double f = (x * x + z * z) / (rx * rx)
                             + (y * y) / (ry * ry);
                     if (f > 1.0) continue;
@@ -159,7 +220,8 @@ public final class UltDestruction {
                             level.getBlockEntity(pos) != null)) {
                         continue;
                     }
-                    if (hardness > maxHardnessAt(Math.sqrt(f), 1.0)) continue;
+                    if (hardness > maxHardnessAt(Math.sqrt(f), 1.0)
+                            + shape.hardnessBonus() * (1.0 - f)) continue;
                     if (debrisBudget > 0) {
                         int n = Math.min(3, debrisBudget);
                         debrisBudget -= n;
@@ -193,12 +255,125 @@ public final class UltDestruction {
      */
     public static int burstPoints(ServerLevel level, List<Vec3> points,
                                   double rx, double ry, int colorRgb) {
+        return burstPoints(level, points,
+                new Shape(rx, ry, MAX_BLOCKS, 0), colorRgb);
+    }
+
+    public static int burstPoints(ServerLevel level, List<Vec3> points,
+                                  Shape shape, int colorRgb) {
         int total = 0;
         for (Vec3 p : points) {
-            total += destroyEllipsoid(level, p, rx, ry, colorRgb, false);
-            if (total >= MAX_BLOCKS) break;
+            int left = MAX_BLOCKS - total;
+            if (left <= 0) break;
+            total += destroyEllipsoid(level, p, new Shape(shape.rx(),
+                    shape.ry(), Math.min(shape.cap(), left),
+                    shape.hardnessBonus()), colorRgb, false);
         }
         return total;
+    }
+
+    /**
+     * Inferno Nova: wide shallow blast BOWL + scorched rim.
+     * Exposed rim blocks blacken to blackstone / magma in a
+     * sparse pattern (protected blocks untouched).
+     */
+    public static int blastBowl(ServerLevel level, Vec3 center) {
+        int n = destroyEllipsoid(level, center, INFERNO, 0xFF6A00, true);
+        if (n == 0 || !allowed(level, center)) return n;
+        int scorched = 0;
+        for (int dx = -6; dx <= 6 && scorched < 70; dx++) {
+            for (int dz = -6; dz <= 6 && scorched < 70; dz++) {
+                double d = Math.hypot(dx, dz);
+                if (d < 3.4 || d > 6.2) continue;
+                if (Math.floorMod(crackSeed((int) center.x + dx,
+                        (int) center.z + dz), 3) != 0) continue;
+                for (int y = (int) center.y + 2; y >= (int) center.y - 3; y--) {
+                    BlockPos pos = new BlockPos(
+                            (int) Math.floor(center.x) + dx, y,
+                            (int) Math.floor(center.z) + dz);
+                    BlockState st = level.getBlockState(pos);
+                    if (st.isAir() || !st.getFluidState().isEmpty()) continue;
+                    float h = st.getDestroySpeed(level, pos);
+                    if (!isProtected(st.getBlock(), h,
+                            level.getBlockEntity(pos) != null) && h <= 3.0f
+                            && level.getBlockState(pos.above()).isAir()) {
+                        level.setBlock(pos, (scorched % 4 == 0
+                                ? Blocks.MAGMA_BLOCK : Blocks.BLACKSTONE)
+                                .defaultBlockState(), 3);
+                        scorched++;
+                    }
+                    break;
+                }
+            }
+        }
+        return n;
+    }
+
+    /**
+     * Meteor Fist (Stonefist ult) - the most destructive
+     * terrain ult by design: deep crater now, then a delayed
+     * outer shockwave ring + 8 radial fissure cracks tearing
+     * through the surface. Bounded by METEOR_MAX_BLOCKS total.
+     */
+    public static int meteorImpact(ServerLevel level, Vec3 center) {
+        int n = destroyEllipsoid(level, center, METEOR, 0xB08968, true);
+        if (n == 0) return 0;
+        Fx.schedule(level, 6, () -> {
+            if (!allowed(level, center)) return;
+            // Outer ring: only the annulus breaks (soft edge).
+            int ring = 0;
+            for (int pass = 0; pass < 2; pass++) {
+            for (int dx = -11; dx <= 11 && ring < METEOR_RING.cap(); dx++) {
+                for (int dz = -11; dz <= 11 && ring < METEOR_RING.cap(); dz++) {
+                    double d = Math.hypot(dx, dz);
+                    boolean fissure = fissureCell(dx, dz);
+                    if (pass == 0 && !fissure) continue; // cracks first
+                    if (!fissure && (d < 5.6 || d > 7.6)) continue;
+                    int bx = (int) Math.floor(center.x) + dx;
+                    int bz = (int) Math.floor(center.z) + dz;
+                    for (int y = (int) center.y + 2;
+                         y >= (int) center.y - 4 && ring < METEOR_RING.cap(); y--) {
+                        BlockPos pos = new BlockPos(bx, y, bz);
+                        BlockState st = level.getBlockState(pos);
+                        if (st.isAir() || !st.getFluidState().isEmpty()) continue;
+                        if (!level.getBlockState(pos.above()).isAir()) break;
+                        float h = st.getDestroySpeed(level, pos);
+                        // Fissures bite deeper/harder than the ring.
+                        float limit = fissure ? 3.2f : 1.6f;
+                        if (!isProtected(st.getBlock(), h,
+                                level.getBlockEntity(pos) != null)
+                                && h <= limit) {
+                            level.sendParticles(new BlockParticleOption(
+                                            ParticleTypes.BLOCK, st),
+                                    bx + 0.5, y + 0.6, bz + 0.5, 3,
+                                    0.35, 0.25, 0.35, 0.1);
+                            level.removeBlock(pos, false);
+                            ring++;
+                            if (fissure) { // crack goes 2 deep
+                                BlockPos below = pos.below();
+                                BlockState bs = level.getBlockState(below);
+                                float bh = bs.getDestroySpeed(level, below);
+                                if (!bs.isAir() && !isProtected(bs.getBlock(),
+                                        bh, level.getBlockEntity(below) != null)
+                                        && bh <= 3.2f) {
+                                    level.removeBlock(below, false);
+                                    ring++;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            }
+            if (ring > 0) {
+                level.playSound(null, center.x, center.y, center.z,
+                        SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS,
+                        1.1f, 0.55f);
+                Fx.shakeNearby(level, center, 20, 1.4f, 4f, 14);
+            }
+        });
+        return n;
     }
 
     /**
@@ -209,9 +384,7 @@ public final class UltDestruction {
      */
     public static int freezeShatter(ServerLevel level, Vec3 center,
                                     double radius) {
-        if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
-            return 0;
-        }
+        if (!allowed(level, center)) return 0;
         int r = (int) Math.ceil(radius);
         int destroyed = 0;
         for (int dx = -r; dx <= r && destroyed < 140; dx++) {
@@ -246,13 +419,115 @@ public final class UltDestruction {
         return destroyed;
     }
 
+    /** Spectral-only protection: bedrock/unbreakable/portals/
+     *  command/spawner/ender chest survive; obsidian and
+     *  containers break (contents drop, see spectralImpact). */
+    private static boolean spectralProtected(Block block,
+                                             float hardness) {
+        return hardness < 0 || block == Blocks.BEDROCK
+                || block == Blocks.BARRIER
+                || block == Blocks.COMMAND_BLOCK
+                || block == Blocks.CHAIN_COMMAND_BLOCK
+                || block == Blocks.REPEATING_COMMAND_BLOCK
+                || block == Blocks.STRUCTURE_BLOCK
+                || block == Blocks.JIGSAW
+                || block == Blocks.END_PORTAL_FRAME
+                || block == Blocks.END_PORTAL
+                || block == Blocks.NETHER_PORTAL
+                || block == Blocks.END_GATEWAY
+                || block == Blocks.SPAWNER
+                || block == Blocks.ENDER_CHEST;
+    }
+
+    private static boolean spectralBreak(ServerLevel level,
+                                         BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        if (state.isAir() || !state.getFluidState().isEmpty()) {
+            return false;
+        }
+        float hardness = state.getDestroySpeed(level, pos);
+        if (spectralProtected(state.getBlock(), hardness)) return false;
+        // Container contents drop (never deleted/duplicated).
+        var be = level.getBlockEntity(pos);
+        if (be instanceof net.minecraft.world.Container container) {
+            net.minecraft.world.Containers.dropContents(
+                    level, pos, container);
+        }
+        level.sendParticles(new BlockParticleOption(
+                        ParticleTypes.BLOCK, state),
+                pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
+                3, 0.35, 0.35, 0.35, 0.12);
+        level.removeBlock(pos, false);
+        return true;
+    }
+
+    /**
+     * Spectral Hammer impact: wide crater radius 5, depth
+     * 2.5 + diamond-sigil cracks: 4 diagonal fissures length
+     * 8 tearing the surface 1-2 deep + shockwave ring/dust.
+     * Total blocks < Meteor Fist (rock most destructive).
+     */
+    public static int spectralImpact(ServerLevel level, Vec3 center) {
+        if (!allowed(level, center)) return 0;
+        BlockPos c = BlockPos.containing(center);
+        int destroyed = 0;
+        for (int x = -5; x <= 5 && destroyed < SPECTRAL.cap(); x++) {
+            for (int z = -5; z <= 5 && destroyed < SPECTRAL.cap(); z++) {
+                double f = (x * x + z * z) / 25.0;
+                if (f > 1.0) continue;
+                int depth = (int) Math.round(
+                        SPECTRAL.ry() * Math.sqrt(1.0 - f));
+                for (int y = 1; y >= -depth
+                        && destroyed < SPECTRAL.cap(); y--) {
+                    if (spectralBreak(level, c.offset(x, y, z))) {
+                        destroyed++;
+                    }
+                }
+            }
+        }
+        // Diamond sigil fissures: 4 diagonals, length 8.
+        int fissure = 0;
+        int[][] diag = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+        for (int[] d : diag) {
+            for (int i = 3; i <= 8 && fissure < SPECTRAL_FISSURE_CAP; i++) {
+                int bx = c.getX() + d[0] * i;
+                int bz = c.getZ() + d[1] * i;
+                for (int y = c.getY() + 2; y >= c.getY() - 4; y--) {
+                    BlockPos pos = new BlockPos(bx, y, bz);
+                    BlockState st = level.getBlockState(pos);
+                    if (st.isAir() || !st.getFluidState().isEmpty()) {
+                        continue;
+                    }
+                    if (!level.getBlockState(pos.above()).isAir()) break;
+                    if (spectralBreak(level, pos)) {
+                        fissure++;
+                        if (spectralBreak(level, pos.below())) fissure++;
+                    }
+                    break;
+                }
+            }
+        }
+        // Debris dust + shockwave.
+        Fx.burst(level, Fx.dust(0xC9A7EB, 2.0f),
+                center.add(0, 0.8, 0), 46, 3.0, 0.18);
+        Fx.expandingRing(level, Fx.dust(0x8B5CF6, 1.8f),
+                center.add(0, 0.3, 0), 0.8, 7.5, 16, 1);
+        Fx.shakeNearby(level, center, 20, 2.0f, 5f, 16);
+        level.playSound(null, center.x, center.y, center.z,
+                SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS,
+                1.3f, 0.8f);
+        return destroyed + fissure;
+    }
+
     /** Tear a beam-shaped tunnel (Sonic Boom). */
     public static int destroyBeam(ServerLevel level, Vec3 from, Vec3 dir,
                                   double range, double radius, int colorRgb) {
         int total = 0;
-        for (double d = 1.5; d <= range && total < MAX_BLOCKS; d += 2.0) {
-            total += destroySphere(level, from.add(dir.scale(d)),
-                    radius, colorRgb);
+        for (double d = 1.5; d <= range && total < MAX_BLOCKS; d += 1.4) {
+            total += destroyEllipsoid(level, from.add(dir.scale(d)),
+                    new Shape(radius, radius,
+                            Math.min(60, MAX_BLOCKS - total), 0),
+                    colorRgb, false);
         }
         return total;
     }

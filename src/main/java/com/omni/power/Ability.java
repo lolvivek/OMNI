@@ -3,7 +3,10 @@ package com.omni.power;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * One usable ability. No cooldowns by design - stamina is the limiter.
+ * One usable ability. Stamina + per-slot cooldowns (v3.5.0
+ * balance pass) prevent spam: basic ~1.2s, utility 4s, mid
+ * 6s, strong 11s, ult 60s. Toggle/recall second casts are
+ * free and bypass cooldown.
  * Each power has 5 abilities unlocking at mastery 0/15/35/60/85
  * (v2.1.0 removed the branching skill tree - moves are simply
  * unlocked by mastery, like v1.5).
@@ -53,6 +56,34 @@ public record Ability(String name, float staminaCost, int unlockMastery,
     public Ability(String name, float staminaCost, int unlockMastery, Action action) {
         this(name, staminaCost, unlockMastery, "",
                 CastType.defaultForUnlock(unlockMastery), true, action);
+    }
+
+    /** Cooldown ticks by slot budget (exceptions by name):
+     *  Basic (slot 1) NO cooldown - stamina + cast lockout
+     *  limit spam; Utility 15s (Thunder Throw 4s), Mid 14s,
+     *  Strong 28s, Ult 120s. */
+    public int cooldownTicks() {
+        return switch (name) {
+            case "Wood Build" -> 10;
+            // Thunder Weapon Throw: 4s (v3.6.2 owner, was
+            // utility 15s). Recall second cast is free and
+            // bypasses this gate, so no cooldown-reset exploit:
+            // the 4s starts on the throw itself.
+            case "Thunder Weapon Throw" -> 80;
+            // Wood Whip + Blink are slot 1: NO cooldown
+            // (chain grapple / blink spam limited by stamina
+            // + cast lockout only).
+            case "Spectral Hands" -> 240;
+            case "Spectral Crossbow" -> 320;
+            case "Chakrams" -> 240;
+            default -> switch (unlockMastery) {
+                case 0 -> 0; // slot 1: no cooldown
+                case 15 -> 300;
+                case 35 -> 280;
+                case 60 -> 560;
+                default -> 2400;
+            };
+        };
     }
 
     @FunctionalInterface

@@ -17,8 +17,8 @@ import org.joml.Vector3f;
 
 /**
  * Renders the Wood MODELS (v3.0.0): twisting vine arm, gnarled
- * root column, giant purple poison flower - matching the
- * owner's concept (docs/references/wood-concept.webp).
+ * root column, hanging bell poison flower - matching the
+ * owner's reference (docs/references/poison-bloom.jpg).
  * Texture quadrants: bark / leaves / purple petal / yellow
  * centre. CLIENT ONLY.
  */
@@ -30,6 +30,7 @@ public class WoodModelRenderer extends EntityRenderer<WoodModelEntity> {
     private static final float[] LEAF = {0.5f, 0f, 1f, 0.5f};
     private static final float[] PETAL = {0f, 0.5f, 0.5f, 1f};
     private static final float[] CENTRE = {0.5f, 0.5f, 1f, 1f};
+    private int tintR = 255, tintG = 255, tintB = 255;
 
     public WoodModelRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -58,35 +59,38 @@ public class WoodModelRenderer extends EntityRenderer<WoodModelEntity> {
                 pose.mulPose(Axis.YP.rotationDegrees(-entity.getYRot()));
                 root(pose, vc, entity.size(), t);
             }
-            default -> flower(pose, vc, entity.size(), t);
+            default -> {
+                pose.mulPose(Axis.YP.rotationDegrees(-entity.getYRot()));
+                flower(pose, vc, entity.size(), t);
+            }
         }
         pose.popPose();
         super.render(entity, yaw, partialTick, pose, buffers, light);
     }
 
-    /** Twisting vine along +Z: helix of bark cubes + leaf cubes. */
+    /** THIN vine strand along +Z (v3.5.0: small, never screen-covering). */
     private void vine(PoseStack pose, VertexConsumer vc, float length, float t) {
-        int segments = Math.max(3, (int) (length * 3));
+        int segments = Math.max(3, (int) (length * 4));
         for (int i = 0; i < segments; i++) {
             float f = i / (float) segments;
             float z = f * length;
             float twist = f * 9f + t * 0.35f;
-            float r = 0.16f * (1f - f * 0.55f);
+            float r = 0.045f * (1f - f * 0.4f);
             float x = (float) Math.cos(twist) * r;
             float y = (float) Math.sin(twist) * r;
-            float s = 0.34f * (1f - f * 0.5f);
+            float s = 0.13f * (1f - f * 0.45f);
             cube(pose, vc, x, y, z, s, s, s * 1.5f, BARK);
             if (i % 3 == 1) { // leaf sprouting off the vine
-                cube(pose, vc, x + 0.22f, y + 0.18f, z,
-                        0.3f, 0.12f, 0.3f, LEAF);
+                cube(pose, vc, x + 0.10f, y + 0.08f, z,
+                        0.16f, 0.05f, 0.16f, LEAF);
             }
         }
         // Grabbing claw of roots at the tip.
         for (int i = 0; i < 4; i++) {
             double a = Math.PI * 2 * i / 4 + t * 0.2f;
-            cube(pose, vc, (float) Math.cos(a) * 0.3f,
-                    (float) Math.sin(a) * 0.3f, length + 0.18f,
-                    0.16f, 0.16f, 0.5f, BARK);
+            cube(pose, vc, (float) Math.cos(a) * 0.16f,
+                    (float) Math.sin(a) * 0.16f, length + 0.12f,
+                    0.09f, 0.09f, 0.34f, BARK);
         }
     }
 
@@ -120,42 +124,91 @@ public class WoodModelRenderer extends EntityRenderer<WoodModelEntity> {
         }
     }
 
-    /** Giant purple flower: stem, opening petals, yellow centre. */
+    /**
+     * Poison Bloom (v3.3.0, docs/references/poison-bloom.jpg):
+     * tall dark-green stem grows up, arches over, hanging
+     * bell flower - purple top, pink petal skirt, yellow
+     * stamen hanging in the centre. Grow staged: stem ->
+     * arch -> flower opens; wilts (shrinks/leans) at end.
+     */
     private void flower(PoseStack pose, VertexConsumer vc, float size, float t) {
-        float open = Math.min(1f, t / 12f);
-        float sway = (float) Math.sin(t * 0.12f) * 0.06f;
-        // Stem
-        for (int i = 0; i < 4; i++) {
-            cube(pose, vc, sway * i * 0.4f, 0.3f + i * 0.55f * size, 0,
-                    0.34f, 0.6f * size, 0.34f, LEAF);
+        float grow = Math.min(1f, t / 26f);          // stem+arch ~1.3s
+        float open = Math.max(0f, Math.min(1f, (t - 20f) / 14f));
+        float wilt = Math.max(0f, Math.min(1f, (t - 92f) / 20f));
+        float sway = (float) Math.sin(t * 0.1f) * 0.05f;
+        float s = size * (1f - wilt * 0.35f);
+        // Stem path: up, arch over (+X), hook down.
+        float[][] path = {
+                {0f, 0.2f}, {0.05f, 1.1f}, {-0.08f, 2.0f},
+                {0.02f, 2.9f}, {0.10f, 3.7f}, {0.38f, 4.35f},
+                {0.85f, 4.75f}, {1.35f, 4.85f}, {1.75f, 4.65f},
+                {1.95f, 4.25f}};
+        int shown = Math.max(1, (int) Math.ceil(path.length * grow));
+        for (int i = 0; i < shown; i++) {
+            float x = path[i][0] * s + sway * path[i][1] * 0.3f;
+            float y = path[i][1] * s;
+            float thick = (0.34f - i * 0.012f) * s;
+            // Dark green stem (tinted leaf texture).
+            cube(pose, vc, x, y, 0, thick, 0.95f * s, thick,
+                    LEAF, 70, 110, 45);
+            if (i == 2 || i == 4) { // small leaves on stem
+                cube(pose, vc, x + 0.4f * s, y, 0, 0.7f * s,
+                        0.12f, 0.4f * s, LEAF, 90, 160, 60);
+            }
         }
-        float topY = 0.3f + 4 * 0.55f * size;
-        // Leaves on the stem
-        cube(pose, vc, 0.55f, 0.9f * size, 0, 0.9f, 0.14f, 0.45f, LEAF);
-        cube(pose, vc, -0.55f, 1.5f * size, 0, 0.9f, 0.14f, 0.45f, LEAF);
-        // Petals opening outward
-        int petals = 6;
-        for (int i = 0; i < petals; i++) {
-            double a = Math.PI * 2 * i / petals;
-            float dist = (0.35f + open * 0.95f) * size;
-            float py = topY + (1f - open) * 0.8f * size;
-            pose.pushPose();
-            pose.translate(sway * 1.6f, py, 0);
-            pose.mulPose(Axis.YP.rotationDegrees((float) Math.toDegrees(-a)));
-            pose.mulPose(Axis.XP.rotationDegrees(-18f - open * 38f));
-            cube(pose, vc, 0, 0, dist, 0.95f * size, 0.16f,
-                    1.35f * size, PETAL);
-            pose.popPose();
+        if (open <= 0f) return;
+        // Hanging bell at hook end.
+        float hx = 1.95f * s + sway * 1.3f;
+        float hy = 4.05f * s;
+        float bell = s * (0.35f + open * 0.65f);
+        // Purple top cone (stacked rings shrinking upward).
+        for (int layer = 0; layer < 3; layer++) {
+            float r = (0.62f - layer * 0.17f) * bell;
+            float y = hy + (0.55f + layer * 0.34f) * bell;
+            int n = 8;
+            for (int i = 0; i < n; i++) {
+                double a = Math.PI * 2 * i / n + layer * 0.4;
+                cube(pose, vc, hx + (float) Math.cos(a) * r, y,
+                        (float) Math.sin(a) * r,
+                        0.42f * bell, 0.4f * bell, 0.42f * bell,
+                        PETAL, 190, 60, 220);
+            }
+            cube(pose, vc, hx, y, 0, r * 1.5f, 0.38f * bell,
+                    r * 1.5f, PETAL, 170, 50, 205);
         }
-        // Yellow centre
-        cube(pose, vc, sway * 1.6f, topY + 0.12f, 0,
-                0.85f * size, 0.4f, 0.85f * size, CENTRE);
+        // Pink petal skirt: two hanging rings, flaring open.
+        for (int ring = 0; ring < 2; ring++) {
+            float r = (0.72f + ring * 0.34f * open) * bell;
+            float y = hy + (0.28f - ring * 0.34f) * bell;
+            int n = 10;
+            for (int i = 0; i < n; i++) {
+                double a = Math.PI * 2 * i / n + ring * 0.31;
+                float droop = (float) Math.sin(t * 0.15f + i) * 0.04f;
+                cube(pose, vc, hx + (float) Math.cos(a) * r,
+                        y + droop, (float) Math.sin(a) * r,
+                        0.46f * bell, 0.42f * bell, 0.46f * bell,
+                        PETAL, 255, 150, 190);
+            }
+        }
+        // Yellow stamen hanging from centre + orange tip.
+        cube(pose, vc, hx, hy - 0.55f * bell, 0, 0.34f * bell,
+                1.0f * bell, 0.34f * bell, CENTRE, 255, 215, 70);
+        cube(pose, vc, hx, hy - 1.18f * bell, 0, 0.13f * bell,
+                0.3f * bell, 0.13f * bell, CENTRE, 240, 130, 40);
     }
 
     /** Axis-aligned box centred at x/y/z with UV quadrant. */
     private void cube(PoseStack pose, VertexConsumer vc,
                       float x, float y, float z,
                       float sx, float sy, float sz, float[] uv) {
+        cube(pose, vc, x, y, z, sx, sy, sz, uv, 255, 255, 255);
+    }
+
+    private void cube(PoseStack pose, VertexConsumer vc,
+                      float x, float y, float z,
+                      float sx, float sy, float sz, float[] uv,
+                      int r, int g, int b) {
+        tintR = r; tintG = g; tintB = b;
         float x0 = x - sx / 2, x1 = x + sx / 2;
         float y0 = y - sy / 2, y1 = y + sy / 2;
         float z0 = z - sz / 2, z1 = z + sz / 2;
@@ -189,7 +242,7 @@ public class WoodModelRenderer extends EntityRenderer<WoodModelEntity> {
                         Vector3f p, float u, float v, Vector3f n) {
         Vector3f np = new Vector3f(n).mul(norm);
         vc.vertex(mat, p.x, p.y, p.z)
-                .color(255, 255, 255, 255)
+                .color(tintR, tintG, tintB, 255)
                 .uv(u, v)
                 .overlayCoords(OverlayTexture.NO_OVERLAY)
                 .uv2(LightTexture.FULL_BRIGHT)

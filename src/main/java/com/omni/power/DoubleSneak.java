@@ -19,8 +19,15 @@ public final class DoubleSneak {
      * negative value for "none / reset".
      */
     public static boolean isDouble(long lastStart, long now) {
+        return isDouble(lastStart, now, WINDOW_TICKS);
+    }
+
+    public static boolean isDouble(long lastStart, long now, long window) {
         return lastStart >= 0
                 && now > lastStart
-                && now - lastStart <= WINDOW_TICKS;
+                && now - lastStart <= window;
     }
+
+    /** Soul Sword toggle window: 0.4s. */
+    public static final long SWORD_WINDOW_TICKS = 8;
 }

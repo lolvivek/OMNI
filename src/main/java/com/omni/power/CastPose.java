@@ -16,12 +16,98 @@ package com.omni.power;
  */
 public final class CastPose {
 
-    /** One frame of pose. leftArmUsed=false means leave left arm vanilla. */
+    /**
+     * One frame of FULL-BODY pose (v3.2.0 studio overhaul):
+     * arms + torso lean/twist + head + legs + crouch drop.
+     * leftArmUsed=false means leave left arm vanilla.
+     */
     public record Pose(float rightX, float rightZ,
                        float leftX, float leftZ,
-                       boolean leftArmUsed, float blend) {}
+                       boolean leftArmUsed, float blend,
+                       float bodyX, float bodyY,
+                       float headX, float headY,
+                       float rightLegX, float rightLegZ,
+                       float leftLegX, float leftLegZ,
+                       float crouch) {
+        public Pose(float rightX, float rightZ, float leftX,
+                    float leftZ, boolean leftArmUsed, float blend) {
+            this(rightX, rightZ, leftX, leftZ, leftArmUsed, blend,
+                    0, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
+    }
+
+    /**
+     * Full-body clip frame: arm keyframes from the pose family,
+     * body/head/legs driven by anticipation (wind opposite) ->
+     * action (twist/lean through) -> follow-through -> recover.
+     * Eased curves only; partial-tick age = no jitter.
+     */
+    public static Pose fullBody(AnimClips.Clip clip, float age) {
+        Pose arms = at(clip.type(), age);
+        float dur = clip.type().durationTicks;
+        float t = clamp01(age / dur);
+        // Anticipation-action-recover envelope (smootherstep in/out)
+        float env = smoothstep(Math.min(1f, t / 0.25f))
+                * (1f - smoothstep(Math.max(0f, (t - 0.75f) / 0.25f)));
+        // Twist: wind up opposite, whip through, settle.
+        float twistCurve = (float) Math.sin(t * Math.PI * 2f - Math.PI / 2f);
+        float bodyY = clip.twist() * twistCurve * env;
+        float bodyX = clip.lean() * env
+                - clip.lean() * 0.4f * smoothstep(
+                        Math.min(1f, t / 0.2f))
+                        * (1f - smoothstep(Math.max(0f,
+                                (t - 0.2f) / 0.2f)));
+        float crouch = (clip.type() == CastType.THROW
+                || clip.type() == CastType.CATCH)
+                ? 0.02f * env : clip.crouch() * env;
+        // Legs: staggered stance, front leg bends into action,
+        // back leg braces; spread grows with crouch.
+        boolean subtle = clip.type() == CastType.THROW
+                || clip.type() == CastType.CATCH;
+        float stance = subtle ? env * 0.06f
+                : env * (0.35f + clip.crouch());
+        float rightLegX = -stance * 0.9f;
+        float leftLegX = stance * 0.7f;
+        float legSpread = subtle ? 0.03f
+                : 0.06f + clip.crouch() * 0.35f * env;
+        // Head counter-rotates torso (eyes stay on target),
+        // dips with crouch, lifts on sky/roar/grow.
+        float headY = -bodyY * 0.65f;
+        float headX = switch (clip.type()) {
+            case SKY, ROAR, GROW, SPREAD -> -0.35f * env;
+            case SLAM -> 0.45f * env;
+            default -> clip.lean() * 0.5f * env;
+        };
+        float a = clip.amp();
+        // Human joint limits (v3.3.0 mode-switch bug fix):
+        // amp scaling must never bend arms backwards - pitch
+        // capped just past straight-up / 49deg behind body,
+        // roll capped at 66deg outward.
+        return new Pose(clampArmX(arms.rightX() * a),
+                clampArmZ(arms.rightZ() * a),
+                clampArmX(arms.leftX() * a),
+                clampArmZ(arms.leftZ() * a),
+                arms.leftArmUsed(), arms.blend(),
+                bodyX, bodyY, headX, headY,
+                rightLegX, -legSpread, leftLegX, legSpread,
+                crouch);
+    }
 
     private static final float PI = (float) Math.PI;
+    /** Arm pitch limits: -3.05 (just past straight up) ..
+     *  +0.85 (49deg behind the body). */
+    public static final float ARM_X_MIN = -3.05f;
+    public static final float ARM_X_MAX = 0.55f; // 31deg behind body max
+    /** Arm roll limit: 66deg outward either side. */
+    public static final float ARM_Z_MAX = 1.05f;
+
+    public static float clampArmX(float x) {
+        return Math.max(ARM_X_MIN, Math.min(ARM_X_MAX, x));
+    }
+
+    public static float clampArmZ(float z) {
+        return Math.max(-ARM_Z_MAX, Math.min(ARM_Z_MAX, z));
+    }
 
     private CastPose() {}
 
@@ -41,6 +127,8 @@ public final class CastPose {
             case SKY -> sky(ageTicks);
             case ROAR -> roar(ageTicks);
             case GROW -> grow(ageTicks);
+            case THROW -> throwPose(ageTicks);
+            case CATCH -> catchPose(ageTicks);
         };
     }
 
@@ -113,22 +201,22 @@ public final class CastPose {
         if (age < 4f) {
             // Windup: pull the fist back + up slightly.
             float t = easeOutCubic(age / 4f);
-            rightX = lerp(0f, 0.95f, t);
+            rightX = lerp(0f, 0.60f, t);
             leftX = lerp(0f, -0.55f, t); // guard hand forward
         } else if (age < 6f) {
             // Extension: fist slams forward, fast.
             float t = easeInCubic((age - 4f) / 2f);
-            rightX = lerp(0.95f, -1.62f, t);
-            leftX = lerp(-0.55f, 0.45f, t); // counter-pull
+            rightX = lerp(0.60f, -1.62f, t);
+            leftX = lerp(-0.55f, 0.30f, t); // counter-pull
         } else if (age < 11f) {
             // Hold extended with a tiny settle (heavy fist).
             rightX = -1.62f + 0.04f * (float) Math.sin((age - 6f) * 2.2f);
-            leftX = 0.45f;
+            leftX = 0.30f;
         } else {
             // Recover to sides.
             float t = easeInOutCubic((age - 11f) / 7f);
             rightX = lerp(-1.62f, 0f, t);
-            leftX = lerp(0.45f, 0f, t);
+            leftX = lerp(0.30f, 0f, t);
         }
         float blend = envelope(age, 18f, 1.5f, 3f);
         // Right arm tucked in toward centre as it extends.
@@ -147,7 +235,7 @@ public final class CastPose {
         else if (age < 8f) t = 1f;
         else t = 1f - easeInOutCubic((age - 8f) / 4f);
         return new Pose(-1.62f * t, 0.10f * t,
-                0.55f * t, 0.30f * t, true,
+                0.35f * t, 0.30f * t, true,
                 envelope(age, 12f, 1.5f, 3f));
     }
 
@@ -200,13 +288,13 @@ public final class CastPose {
         } else if (age < 11f) { // EXPLODE wide
             float t = easeOutCubic((age - 7f) / 4f);
             x = lerp(-0.7f, -1.45f, t);
-            z = lerp(-0.55f, 1.25f, t); // far outward
+            z = lerp(-0.55f, 1.05f, t); // far outward
         } else if (age < 16f) { // hold wide, power pouring out
             x = -1.45f + 0.04f * (float) Math.sin((age - 11f) * 1.9f);
-            z = 1.25f;
+            z = 1.05f;
         } else {
             float t = easeInOutCubic((age - 16f) / 6f);
-            x = lerp(-1.45f, 0f, t); z = lerp(1.25f, 0f, t);
+            x = lerp(-1.45f, 0f, t); z = lerp(1.05f, 0f, t);
         }
         return new Pose(x, -z, x, z, true,
                 envelope(age, 22f, 2f, 4f));
@@ -222,10 +310,10 @@ public final class CastPose {
             x = -1.62f + 0.03f * (float) Math.sin(age * 3f); z = 0.28f;
         } else if (age < 11f) { // YANK back
             float t = easeInCubic((age - 8f) / 3f);
-            x = lerp(-1.62f, 0.45f, t); z = lerp(0.28f, 0.5f, t);
+            x = lerp(-1.62f, 0.28f, t); z = lerp(0.28f, 0.5f, t);
         } else {
             float t = easeInOutCubic((age - 11f) / 7f);
-            x = lerp(0.45f, 0f, t); z = lerp(0.5f, 0f, t);
+            x = lerp(0.28f, 0f, t); z = lerp(0.5f, 0f, t);
         }
         return new Pose(x, -z, x, z, true,
                 envelope(age, 18f, 2f, 3f));
@@ -238,8 +326,8 @@ public final class CastPose {
         else if (age < 9f) t = 1f;
         else t = 1f - easeInOutCubic((age - 9f) / 5f);
         float roll = 0.18f * t * (float) Math.sin(age * 0.9f);
-        return new Pose(0.95f * t, -(0.85f * t + roll),
-                0.95f * t, 0.85f * t - roll, true,
+        return new Pose(0.50f * t, -(0.85f * t + roll),
+                0.50f * t, 0.85f * t - roll, true,
                 envelope(age, 14f, 1.5f, 3f));
     }
 
@@ -252,7 +340,7 @@ public final class CastPose {
         float tremble = age >= 6f && age < 13f
                 ? 0.04f * (float) Math.sin(age * 3.1f) : 0f;
         return new Pose((-3.1f + tremble) * t, -0.12f * t,
-                0.6f * t, 0.45f * t, true,
+                0.38f * t, 0.45f * t, true,
                 envelope(age, 20f, 2f, 4f));
     }
 
@@ -277,15 +365,72 @@ public final class CastPose {
                 envelope(age, 24f, 2f, 4f));
     }
 
-    /** ROAR: arms thrown back-down, chest out. */
+    /** ROAR/Transform: chest out, arms FORWARD-down-out like
+     *  claws (v3.5.0 fix: was thrown back = backwards hands). */
     private static Pose roar(float age) {
         float t;
         if (age < 5f) t = easeOutCubic(age / 5f);
         else if (age < 14f) t = 1f + 0.03f * (float) Math.sin((age - 5f) * 1.7f);
         else t = 1f - easeInOutCubic((age - 14f) / 6f);
-        return new Pose(0.85f * t, -0.95f * t,
-                0.85f * t, 0.95f * t, true,
+        return new Pose(-0.85f * t, -0.85f * t,
+                -0.85f * t, 0.85f * t, true,
                 envelope(age, 20f, 2f, 4f));
+    }
+
+    /**
+     * THROW (owner pen-throw reference): ONLY right arm +
+     * slight upper body. Windup: hand back at shoulder
+     * height, elbow bent (arm out to side). Quick forward
+     * release, follow-through down across body. Left arm,
+     * legs, head stay still (fullBody subtle mode).
+     */
+    private static Pose throwPose(float age) {
+        float x, z;
+        if (age < 5f) { // windup back, shoulder height
+            float t = easeOutCubic(age / 5f);
+            x = lerp(-0.4f, 0.42f, t);
+            z = lerp(-0.15f, -0.55f, t);
+        } else if (age < 8f) { // quick forward throw release
+            float t = easeInCubic((age - 5f) / 3f);
+            x = lerp(0.42f, -1.55f, t);
+            z = lerp(-0.55f, 0.08f, t);
+        } else if (age < 12f) { // follow-through down
+            float t = easeOutCubic((age - 8f) / 4f);
+            x = lerp(-1.55f, -0.65f, t);
+            z = lerp(0.08f, 0.22f, t);
+        } else {
+            float t = easeInOutCubic((age - 12f) / 4f);
+            x = lerp(-0.65f, 0f, t);
+            z = lerp(0.22f, 0f, t);
+        }
+        return new Pose(x, z, 0f, 0f, false,
+                envelope(age, 16f, 1.5f, 3f));
+    }
+
+    /**
+     * CATCH (owner reference): right arm extends forward
+     * palm open, grab snap, pull back to chest with slight
+     * torso recoil (clip lean/twist small). Left arm still.
+     */
+    private static Pose catchPose(float age) {
+        float x, z;
+        if (age < 4f) { // extend forward, palm open
+            float t = easeOutCubic(age / 4f);
+            x = lerp(-0.3f, -1.45f, t);
+            z = lerp(-0.1f, 0.05f, t);
+        } else if (age < 6f) { // grab snap
+            x = -1.38f; z = 0.02f;
+        } else if (age < 10f) { // pull back to chest
+            float t = easeInOutCubic((age - 6f) / 4f);
+            x = lerp(-1.38f, -0.72f, t);
+            z = lerp(0.02f, -0.38f, t);
+        } else {
+            float t = easeInOutCubic((age - 10f) / 4f);
+            x = lerp(-0.72f, 0f, t);
+            z = lerp(-0.38f, 0f, t);
+        }
+        return new Pose(x, z, 0f, 0f, false,
+                envelope(age, 14f, 1.5f, 3f));
     }
 
     /** 0 at both ends, 1 in the middle, smooth fades. */

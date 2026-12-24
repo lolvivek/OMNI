@@ -23,6 +23,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraftforge.network.PacketDistributor;
 
 import java.util.UUID;
+import net.minecraft.world.phys.Vec3;
 
 /** All server-side gameplay rules in one place. */
 public final class OmniLogic {
@@ -59,6 +60,13 @@ public final class OmniLogic {
             data.awakeningAttempts = 0;
             data.awakeningCooldownEnd = 0;
             data.selectedSlot = 0;
+            if (!data.starterPointsGranted) {
+                data.starterPointsGranted = true;
+                data.statPoints += 4; // awakening starter points
+            }
+            data.buildPiece = 0; // Wood Build starts on Block
+            java.util.Arrays.fill(data.abilityCooldownEnd, 0);
+            data.veilEndTick = 0;
             data.stamina = data.maxStamina();
             data.mastery.computeIfAbsent(power.id(), k -> new int[]{0, 0});
             if (fanfare) {
@@ -80,6 +88,11 @@ public final class OmniLogic {
             applyPassives(player, data);
             sync(player);
         });
+        com.omni.power.ThunderWeapon.cleanup(player);
+        // Owed thrown weapon flies straight back (v3.5.1):
+        // power change must not strand it in PENDING.
+        com.omni.power.ThunderWeapon.onReturn(player);
+        com.omni.power.SpectralArsenal.cleanup(player);
         return isNew[0];
     }
 
@@ -167,12 +180,47 @@ public final class OmniLogic {
         sync(player);
     }
 
+    /** Refund the just-paid cast cost (ability failed to
+     *  activate: no target / blocked / dormant). Stamina is
+     *  ONLY kept when the ability actually fires. */
+    public static void refundLastCost(ServerPlayer player) {
+        OmniCapability.get(player).ifPresent(d -> {
+            d.stamina = OmniData.refundedStamina(
+                    d.stamina, d.maxStamina(), lastPaidCost);
+            sync(player);
+        });
+    }
+
     public static void useSelectedAbility(ServerPlayer player) {
         OmniCapability.get(player).ifPresent(data -> {
             if (!data.isAwakened()) return;
-            // Anti-spam: min 5 ticks (0.25s) between casts, server-side.
+            // Cast lockout (v3.3.0 bug fix): holding the cast
+            // key must never recast while the animation /
+            // active ability runs. Blocked recasts are silent
+            // and deduct NO stamina. Client is edge-triggered
+            // too; this is the server guarantee.
             long nowTick = player.level().getGameTime();
-            if (nowTick - data.lastCastTick < 5) return;
+            // Wood Build double-tap: second tap within 0.35s
+            // cycles the piece ONLY (no placement, no stamina,
+            // no cooldown) - must bypass cast lockout/cooldown.
+            if (data.powerId.equals("wood")
+                    && Math.floorMod(data.selectedSlot, 5) == 3
+                    && com.omni.power.WoodBuild.hasPending(player)) {
+                com.omni.power.WoodBuild.cycleOnly(player);
+                data.castLockoutEnd = nowTick + 3;
+                return;
+            }
+            // Giant Tree recast: collapse domain early (free,
+            // ult cooldown from first cast keeps running).
+            if (data.powerId.equals("wood")
+                    && Math.floorMod(data.selectedSlot, 5) == 4
+                    && com.omni.power.impl.WoodPower.hasDomain(player)) {
+                com.omni.power.impl.WoodPower.collapse(player);
+                data.castLockoutEnd = nowTick + 12;
+                sync(player);
+                return;
+            }
+            if (nowTick < data.castLockoutEnd) return;
             data.lastCastTick = nowTick;
             Power power = Powers.byId(data.powerId);
             if (power == null || power.abilities().isEmpty()) return;
@@ -197,10 +245,22 @@ public final class OmniLogic {
                         .withStyle(ChatFormatting.DARK_AQUA), true);
                 return;
             }
+            // Thunder Weapon recall is free (second cast).
+            if (power.id().equals("stormborn") && slot == 1
+                    && com.omni.power.ThunderWeapon.isOut(player)) {
+                ModNetwork.CHANNEL.send(
+                        PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
+                        new CastAnimPacket(player.getId(), CastType.PULL, ability.name()));
+                com.omni.power.ThunderWeapon.recall(player);
+                data.castLockoutEnd = nowTick + 12;
+                sync(player);
+                return;
+            }
             // Carry throw is free (second cast).
             if (power.id().equals("warden") && slot == 1
                     && com.omni.power.WardenForm.isCarrying(player)) {
                 com.omni.power.WardenForm.dropCarry(player, true);
+                data.castLockoutEnd = nowTick + 12;
                 sync(player);
                 return;
             }
@@ -233,14 +293,15 @@ public final class OmniLogic {
                         PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
                         new CastAnimPacket(player.getId(), CastType.CHARGE, ability.name()));
                 com.omni.power.VoidGrab.throwHeld(player);
+                data.castLockoutEnd = nowTick + 12;
                 sync(player);
                 return;
             }
             if (isBoulder && com.omni.power.BoulderThrow.isHolding(player)) {
-                ModNetwork.CHANNEL.send(
-                        PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
-                        new CastAnimPacket(player.getId(), CastType.CHARGE, ability.name()));
-                com.omni.power.BoulderThrow.throwHeld(player);
+                // Cast again while floating = DROP/cancel
+                // (half stamina back). LEFT CLICK throws.
+                com.omni.power.BoulderThrow.cancelDrop(player);
+                data.castLockoutEnd = nowTick + 12;
                 sync(player);
                 return;
             }
@@ -257,6 +318,27 @@ public final class OmniLogic {
                         ability.name() + " ready in "
                         + ((data.grabCooldownEnd - nowTick + 19) / 20) + "s")
                         .withStyle(ChatFormatting.YELLOW), true);
+                return;
+            }
+            // Target-required fail check BEFORE deducting:
+            // Glacial Prison with no target = no stamina, no
+            // fake animation (v3.3.0 playtest bug fix).
+            if (power.id().equals("frost") && slot == 2
+                    && com.omni.power.AbilityUtil.targetEntity(player, 24) == null) {
+                player.displayClientMessage(Component.literal(
+                        "❄ No target in sight - no stamina spent")
+                        .withStyle(ChatFormatting.AQUA), true);
+                AbilityUtil.sound(player,
+                        SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.6f);
+                return;
+            }
+            // Cooldown gate (v3.5.0): no stamina, no animation.
+            if (slot < data.abilityCooldownEnd.length
+                    && nowTick < data.abilityCooldownEnd[slot]) {
+                player.displayClientMessage(Component.literal(
+                        "⏳ " + ability.name() + " ready in "
+                        + ((data.abilityCooldownEnd[slot] - nowTick + 19) / 20)
+                        + "s").withStyle(ChatFormatting.YELLOW), true);
                 return;
             }
             float baseCost = ability.staminaCost();
@@ -280,6 +362,13 @@ public final class OmniLogic {
             }
             data.stamina -= cost;
             data.lastAbilityTick = player.level().getGameTime();
+            boolean woodBuild = power.id().equals("wood") && slot == 3;
+            // Dexterity cast speed: lockout up to 15% shorter
+            // (min 5 ticks, animation still prevents spam).
+            data.castLockoutEnd = nowTick + Math.max(5, Math.round(
+                    OmniData.castLockoutTicks(woodBuild,
+                            ability.castType().durationTicks)
+                    * (1f - data.dexCooldownReductionPct() / 100f)));
             // Damage scale: Power stat x mastery (1.0x at M0 .. 2.5x at
             // M100) x passive damage bonuses (M10/M55/M100).
             float scale = data.powerScale() * OmniData.masteryScale(mastery)
@@ -294,7 +383,20 @@ public final class OmniLogic {
                     PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
                     new CastAnimPacket(player.getId(), ability.castType(), ability.name()));
             lastPaidCost = cost;
+            float staminaBefore = data.stamina + cost;
             ability.action().use(player, scale, mastery);
+            // Cooldown only on success: full refund = no cooldown.
+            // Slot 1 (first move) has NO cooldown on any power:
+            // stamina cost + cast lockout are the limiter.
+            // Dexterity shaves other cooldowns up to 15%.
+            if (slot == 0) {
+                data.abilityCooldownEnd[0] = 0;
+            } else if (data.stamina < staminaBefore - 0.01f
+                    && slot < data.abilityCooldownEnd.length) {
+                data.abilityCooldownEnd[slot] = nowTick + Math.round(
+                        ability.cooldownTicks()
+                        * (1f - data.dexCooldownReductionPct() / 100f));
+            }
             sync(player);
         });
     }
@@ -318,19 +420,99 @@ public final class OmniLogic {
         });
     }
 
-    /** stat: 0 health 1 stamina 2 regen 3 power */
+    /** stat: 0 Vigor 1 Endurance 2 Regen 3 Power
+     *  4 Strength 5 Dexterity, 9 = respec */
+    /** stat 0-5 add point, 10-15 refund point (K [-] button,
+     *  undo/redo), 9 respec all. Server-validated always. */
     public static void spendStat(ServerPlayer player, int stat) {
+        if (stat == 9) { respec(player); return; }
+        if (stat >= 10 && stat <= 15) { refundStat(player, stat - 10); return; }
         OmniCapability.get(player).ifPresent(data -> {
-            if (data.statPoints <= 0) return;
+            if (data.statPoints <= 0 || stat < 0 || stat > 5) return;
+            if (data.statValue(stat) >= OmniData.STAT_CAPS[stat]) {
+                player.displayClientMessage(Component.literal(
+                        "That stat is capped at " + OmniData.STAT_CAPS[stat])
+                        .withStyle(ChatFormatting.YELLOW), true);
+                return;
+            }
             switch (stat) {
                 case 0 -> data.statHealth++;
                 case 1 -> data.statStamina++;
                 case 2 -> data.statRegen++;
                 case 3 -> data.statPower++;
+                case 4 -> data.statStrength++;
+                case 5 -> data.statDexterity++;
                 default -> { return; }
             }
             data.statPoints--;
             applyHealthBonus(player, data);
+            applyStatAttributes(player, data);
+            sync(player);
+        });
+    }
+
+    /** Refund 1 point from a stat (K [-] / undo). */
+    public static void refundStat(ServerPlayer player, int stat) {
+        OmniCapability.get(player).ifPresent(data -> {
+            if (stat < 0 || stat > 5 || data.statValue(stat) <= 0) return;
+            switch (stat) {
+                case 0 -> data.statHealth--;
+                case 1 -> data.statStamina--;
+                case 2 -> data.statRegen--;
+                case 3 -> data.statPower--;
+                case 4 -> data.statStrength--;
+                case 5 -> data.statDexterity--;
+                default -> { return; }
+            }
+            data.statPoints++;
+            data.stamina = Math.min(data.stamina, data.maxStamina());
+            applyHealthBonus(player, data);
+            applyStatAttributes(player, data);
+            sync(player);
+        });
+    }
+
+    /**
+     * Respec: free up to char level 15; after that free once
+     * per 7 days, or spend a boss token. Locked in combat/PvP
+     * (hurt by mob/player in last 10s).
+     */
+    public static void respec(ServerPlayer player) {
+        OmniCapability.get(player).ifPresent(data -> {
+            long nowMs = System.currentTimeMillis();
+            boolean inCombat = player.hurtTime > 0
+                    || player.tickCount - player.getLastHurtByMobTimestamp() < 200
+                    || player.tickCount - data.lastPvpTick < 200;
+            if (inCombat) {
+                player.sendSystemMessage(Component.literal(
+                        "Respec locked in combat!")
+                        .withStyle(ChatFormatting.RED));
+                return;
+            }
+            boolean free = data.charLevel <= 15
+                    || nowMs - data.lastRespecMillis >= 7L * 24 * 3600 * 1000;
+            if (!free && data.respecTokens <= 0) {
+                long days = (7L * 24 * 3600 * 1000
+                        - (nowMs - data.lastRespecMillis)) / 86400000L + 1;
+                player.sendSystemMessage(Component.literal(
+                        "Respec free again in ~" + days
+                                + " day(s), or kill a boss for a token")
+                        .withStyle(ChatFormatting.YELLOW));
+                return;
+            }
+            if (!free) data.respecTokens--;
+            data.lastRespecMillis = nowMs;
+            int refund = data.spentStatPoints();
+            data.statPoints += refund;
+            data.statHealth = data.statStamina = 0;
+            data.statRegen = data.statPower = 0;
+            data.statStrength = data.statDexterity = 0;
+            applyStatAttributes(player, data);
+            data.stamina = Math.min(data.stamina, data.maxStamina());
+            applyHealthBonus(player, data);
+            player.sendSystemMessage(Component.literal(
+                    "Respec done: +" + refund + " stat points refunded")
+                    .withStyle(ChatFormatting.GOLD));
             sync(player);
         });
     }
@@ -367,7 +549,55 @@ public final class OmniLogic {
      * Removing: effects expire in 3s; knockback modifier is removed
      * here whenever the passive no longer applies (switch/reset).
      */
+    private static final UUID STR_MOD =
+            UUID.fromString("a1b2c3d4-3333-4222-8333-444455556666");
+    private static final UUID DEX_SPEED_MOD =
+            UUID.fromString("a1b2c3d4-4444-4222-8333-444455556666");
+    private static final UUID DEX_ATK_MOD =
+            UUID.fromString("a1b2c3d4-5555-4222-8333-444455556666");
+    private static final UUID STR_KB_MOD =
+            UUID.fromString("a1b2c3d4-6666-4222-8333-444455556666");
+    private static final UUID END_KB_MOD =
+            UUID.fromString("a1b2c3d4-7777-4222-8333-444455556666");
+
+    private static void statMod(ServerPlayer player,
+            net.minecraft.world.entity.ai.attributes.Attribute attr,
+            UUID id, String name, double amount,
+            AttributeModifier.Operation op) {
+        AttributeInstance inst = player.getAttribute(attr);
+        if (inst == null) return;
+        inst.removeModifier(id);
+        if (amount != 0) {
+            inst.addPermanentModifier(new AttributeModifier(
+                    id, name, amount, op));
+        }
+    }
+
+    /** Souls-like stat attributes (v3.6.0): Strength melee
+     *  +40% cap, Dexterity speed/attack-speed +20% cap,
+     *  Strength knockback, Endurance knockback resistance.
+     *  Refreshed every second + on spend/respec/login. */
+    public static void applyStatAttributes(ServerPlayer player,
+                                           OmniData data) {
+        statMod(player, Attributes.ATTACK_DAMAGE, STR_MOD,
+                "omni_strength", data.strengthBonusPct() / 100.0,
+                AttributeModifier.Operation.MULTIPLY_TOTAL);
+        statMod(player, Attributes.MOVEMENT_SPEED, DEX_SPEED_MOD,
+                "omni_dex_speed", data.dexSpeedPct() / 100.0,
+                AttributeModifier.Operation.MULTIPLY_TOTAL);
+        statMod(player, Attributes.ATTACK_SPEED, DEX_ATK_MOD,
+                "omni_dex_attack", data.dexAttackSpeedPct() / 100.0,
+                AttributeModifier.Operation.MULTIPLY_TOTAL);
+        statMod(player, Attributes.ATTACK_KNOCKBACK, STR_KB_MOD,
+                "omni_strength_kb", data.strengthKnockback(),
+                AttributeModifier.Operation.ADDITION);
+        statMod(player, Attributes.KNOCKBACK_RESISTANCE, END_KB_MOD,
+                "omni_endurance_kb", data.enduranceKbResist(),
+                AttributeModifier.Operation.ADDITION);
+    }
+
     public static void applyPassives(ServerPlayer player, OmniData data) {
+        applyStatAttributes(player, data);
         int mastery = data.isAwakened() ? data.masteryLevel(data.powerId) : 0;
         boolean passive = mastery >= 40;
         // Stonefist M40: knockback resistance attribute.
@@ -418,7 +648,11 @@ public final class OmniLogic {
             if (!data.isAwakened()) return;
             Power power = Powers.byId(data.powerId);
             if (power == null) return;
-            if (data.addMasteryXp(power.id(), xp)) {
+            double rate = com.omni.OmniConfig.masteryRate()
+                    * (data.masteryLevel(power.id()) < 40
+                            ? com.omni.OmniConfig.catchUpRate() : 1.0);
+            int scaled = Math.max(1, (int) Math.round(xp * rate));
+            if (data.addMasteryXp(power.id(), scaled)) {
                 int lvl = data.masteryLevel(power.id());
                 player.sendSystemMessage(Component.literal(
                         power.displayName() + " mastery is now " + lvl + "!")
@@ -436,17 +670,40 @@ public final class OmniLogic {
                                 .withStyle(ChatFormatting.GREEN));
                     }
                 }
+                int bonus = reconcileStatPoints(player, data);
+                if (bonus > 0) {
+                    player.sendSystemMessage(Component.literal(
+                            "Mastery up: +" + bonus + " stat point(s) unlocked!")
+                            .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
+                }
                 AbilityUtil.sound(player, SoundEvents.PLAYER_LEVELUP, 0.8f, 1.4f);
             }
             sync(player);
         });
     }
 
+    /** Grant banked stat points unlocked by level/mastery
+     *  tranche (earned - spent - unspent). Returns granted. */
+    public static int reconcileStatPoints(ServerPlayer player,
+                                          OmniData data) {
+        int mastery = data.isAwakened()
+                ? data.masteryLevel(data.powerId) : 0;
+        int grant = OmniData.retroStatPoints(data.isAwakened(),
+                data.charLevel, mastery, 0,
+                data.spentStatPoints(), data.statPoints);
+        if (grant > 0) data.statPoints += grant;
+        return grant;
+    }
+
     public static void gainCharXp(ServerPlayer player, int xp) {
         OmniCapability.get(player).ifPresent(data -> {
-            if (data.addCharXp(xp)) {
+            int boosted = data.charLevel < 30
+                    ? (int) Math.round(xp * com.omni.OmniConfig.catchUpRate())
+                    : xp;
+            if (data.addCharXp(boosted)) {
+                int granted = reconcileStatPoints(player, data);
                 player.sendSystemMessage(Component.literal(
-                        "Character level " + data.charLevel + "! +1 stat point (open your stats screen)")
+                        "Character level " + data.charLevel + "! +" + (1 + (data.charLevel % 3 == 0 ? 1 : 0)) + " stat point(s) (K screen)")
                         .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
                 AbilityUtil.sound(player, SoundEvents.PLAYER_LEVELUP, 1.0f, 1.0f);
             }
@@ -455,14 +712,28 @@ public final class OmniLogic {
     }
 
     /**
-     * Healing (v2.0.0): unlocked forever by killing 3 Witches +
-     * 2 Iron Golems. Press H. Costs stamina, 8s cooldown, heals
-     * more as your (peak) level grows. Low white particles only -
-     * deliberately light, unlike the removed constant aura.
+     * Hold-to-heal (v3.5.0): HOLD H, HP grows gradually while
+     * stamina drains proportionally; release stops instantly.
+     * Budget = healAmount(level) over 5s of holding. Early
+     * release = 0.5s lockout; full budget / full HP / empty
+     * stamina = 3s cooldown. Damage halves rate, no cancel.
+     * v3.6.1 (owner): NO hand-rising pose - arms stay normal/
+     * idle. Visual is only a low amount of white + golden
+     * glowing particles gently rising around the body.
      */
-    public static void heal(ServerPlayer player) {
+    public static void healChannel(ServerPlayer player, boolean holding) {
         OmniCapability.get(player).ifPresent(data -> {
             long now = player.level().getGameTime();
+            if (!holding) {
+                if (data.healChanneling) {
+                    data.healChanneling = false;
+                    data.healCooldownEnd = Math.max(data.healCooldownEnd,
+                            now + OmniData.HEAL_LOCKOUT_TICKS);
+                    sync(player);
+                }
+                return;
+            }
+            if (data.healChanneling) return;
             if (!data.healUnlocked) {
                 player.displayClientMessage(Component.literal(
                         "Healing locked: kill " + OmniData.HEAL_WITCHES_NEEDED
@@ -473,46 +744,73 @@ public final class OmniLogic {
                         .withStyle(ChatFormatting.RED), true);
                 return;
             }
-            if (now < data.healCooldownEnd) {
-                player.displayClientMessage(Component.literal(
-                        "Heal ready in " + ((data.healCooldownEnd - now + 19) / 20) + "s")
-                        .withStyle(ChatFormatting.YELLOW), true);
-                return;
-            }
+            if (now < data.healCooldownEnd) return; // silent lockout
             if (player.getHealth() >= player.getMaxHealth()) {
                 player.displayClientMessage(Component.literal("Already full HP")
                         .withStyle(ChatFormatting.YELLOW), true);
                 return;
             }
-            if (data.stamina < OmniData.HEAL_STAMINA_COST) {
+            if (data.stamina < 1f) {
                 player.displayClientMessage(Component.literal(
-                        "Not enough stamina to heal (" 
-                        + (int) OmniData.HEAL_STAMINA_COST + ")")
+                        "Not enough stamina to heal")
                         .withStyle(ChatFormatting.RED), true);
                 return;
             }
-            data.stamina -= OmniData.HEAL_STAMINA_COST;
-            data.healCooldownEnd = now + OmniData.HEAL_COOLDOWN_TICKS;
-            float amount = OmniData.healAmount(data.peakLevel);
-            player.heal(amount);
-            // Both-hands casting pose, visible to everyone nearby.
-            ModNetwork.CHANNEL.send(
-                    PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
-                    new CastAnimPacket(player.getId(), CastType.BUFF));
-            // LOW white particles: a few soft motes rising, nothing more.
-            if (player.level() instanceof net.minecraft.server.level.ServerLevel level) {
-                com.omni.power.Fx.burst(level, ParticleTypes.END_ROD,
-                        player.position().add(0, 1.0, 0), 10, 0.35, 0.02);
-                com.omni.power.Fx.burst(level,
-                        com.omni.power.Fx.dust(0xFFFFFF, 1.1f),
-                        player.position().add(0, 0.6, 0), 8, 0.4, 0.015);
-            }
-            AbilityUtil.sound(player, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.7f, 1.3f);
-            player.displayClientMessage(Component.literal(
-                    "+" + String.format("%.0f", amount) + " HP")
-                    .withStyle(ChatFormatting.GREEN), true);
+            data.healChanneling = true;
+            data.healChannelLeft = OmniData.healBudget(
+                    data.masteryLevel(data.powerId), data.peakLevel,
+                    data.healMul());
+            // No cast pose for healing (v3.6.1): arms normal.
+            AbilityUtil.sound(player, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.6f, 1.3f);
             sync(player);
         });
+    }
+
+    /** Per-tick channel driver (ModEvents.playerTick). */
+    public static void healChannelTick(ServerPlayer player,
+                                       com.omni.capability.OmniData data) {
+        if (!data.healChanneling) return;
+        long now = player.level().getGameTime();
+        boolean done = !player.isAlive()
+                || player.getHealth() >= player.getMaxHealth()
+                || data.stamina <= 0f || data.healChannelLeft <= 0f;
+        if (done) {
+            data.healChanneling = false;
+            data.healCooldownEnd = now + OmniData.HEAL_FULL_COOLDOWN_TICKS;
+            sync(player);
+            return;
+        }
+        boolean hurt = player.hurtTime > 0;
+        boolean pvpHurt = player.tickCount - data.lastPvpTick < 200;
+        // Rate scales mastery+level+Regen; damage halves it.
+        float rate = data.healRatePerSecond() / 20f;
+        if (hurt) rate *= 0.5f;
+        float heal = Math.min(data.healChannelLeft, rate);
+        heal = Math.min(heal,
+                player.getMaxHealth() - player.getHealth());
+        float applied = pvpHurt ? heal * 0.7f : heal; // PvP x0.7
+        player.heal(applied);
+        data.healChannelLeft -= heal;
+        // Stamina per HP constant at every rate.
+        data.stamina = Math.max(0f, data.stamina
+                - applied * OmniData.HEAL_STAMINA_PER_HP);
+        if (player.tickCount % 6 == 0
+                && player.level() instanceof net.minecraft.server.level.ServerLevel level) {
+            // v3.6.1: only low white + golden glowing motes gently
+            // rising around the body (3 per pulse, ~10/s). No pose,
+            // no flash, no swarm, no hearts/green.
+            boolean gold = (player.tickCount / 6) % 2 == 0;
+            com.omni.power.Fx.emit(level,
+                    com.omni.network.EmitterPacket.BURST,
+                    com.omni.registry.ModParticles.S_GLOW,
+                    player.position().add(0, 0.2, 0), Vec3.ZERO,
+                    gold ? 0xFFD873 : 0xFFFFFF,
+                    gold ? 0xC98A1B : 0xE8E4D8,
+                    3, 0.5f, 0.012f, 0.10f, 38,
+                    com.omni.particle.OmniParticleOptions.G_RISE,
+                    0.0012f, 0.96f, 0f, 0.95f, 0.005f);
+        }
+        if (player.tickCount % 10 == 0) sync(player);
     }
 
     /**
@@ -558,7 +856,9 @@ public final class OmniLogic {
             ModNetwork.CHANNEL.send(
                     PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
                     new CastAnimPacket(player.getId(),
-                            data.battleMode ? CastType.CHARGE : CastType.BUFF));
+                            data.battleMode ? CastType.ROAR : CastType.BUFF,
+                            data.battleMode ? "Transform"
+                                    : "TransformBack"));
             AbilityUtil.sound(player, data.battleMode
                     ? SoundEvents.LIGHTNING_BOLT_THUNDER
                     : SoundEvents.EXPERIENCE_ORB_PICKUP,

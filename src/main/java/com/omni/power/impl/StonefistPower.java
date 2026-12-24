@@ -20,7 +20,7 @@ import java.util.List;
 /** Earth / tank power. */
 public class StonefistPower implements Power {
     @Override public String id() { return "stonefist"; }
-    @Override public String displayName() { return "Stonefist"; }
+    @Override public String displayName() { return "TITANFIST"; }
     @Override public String description() { return "The ground itself fights for you."; }
     @Override public int color() { return 0xB08968; }
     @Override public net.minecraft.core.particles.ParticleOptions auraParticle() {
@@ -51,7 +51,7 @@ public class StonefistPower implements Power {
             // Slot 0 - mastery 0. Massive slam: flash, wide crack spokes,
             // debris fountain, triple dust shockwaves, lingering dust
             // ring, big screen shake.
-            new Ability("Seismic Slam", 20f, 0, "Slam the ground, damaging everything nearby.", CastType.SLAM, (player, scale, mastery) -> {
+            new Ability("Seismic Slam", 12f, 0, "Slam the ground, damaging everything nearby.", CastType.SLAM, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 center = player.position();
@@ -99,7 +99,7 @@ public class StonefistPower implements Power {
             }),
             // Slot 1 - mastery 15. Rock shell eruption: vortex of stone,
             // rings, flecks shedding + occasional ring pulse while active.
-            new Ability("Stone Skin", 25f, 15, "Harden your skin: resistance and absorption.", CastType.BUFF, false, (player, scale, mastery) -> {
+            new Ability("Stone Skin", 15f, 15, "Harden your skin: resistance and absorption.", CastType.BUFF, false, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 300, 1));
@@ -138,7 +138,7 @@ public class StonefistPower implements Power {
             // Slot 2 - mastery 35. Raise a temporary stone wall that
             // crumbles away after a few seconds. Only fills air, and
             // only removes blocks it placed (no griefing).
-            new Ability("Earth Wall", 26f, 35, "Raise a temporary stone wall in front of you.", CastType.PUSH, false, (player, scale, mastery) -> {
+            new Ability("Earth Wall", 20f, 35, "Raise a temporary stone wall in front of you.", CastType.PUSH, false, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 look = player.getLookAngle();
@@ -159,6 +159,15 @@ public class StonefistPower implements Power {
                                     Fx.n(10, tier), 0.4, 0.1);
                         }
                     }
+                }
+                if (placed.isEmpty()) {
+                    // Wall fully blocked: ability never fired.
+                    player.displayClientMessage(
+                            net.minecraft.network.chat.Component.literal(
+                                    "🪨 Earth Wall blocked - no stamina spent")
+                                    .withStyle(net.minecraft.ChatFormatting.YELLOW), true);
+                    com.omni.event.OmniLogic.refundLastCost(player);
+                    return;
                 }
                 Fx.expandingRing(level, ParticleTypes.CLOUD,
                         base.add(0, 0.25, 0), 0.5, 3.4, 6, 1);
@@ -181,12 +190,12 @@ public class StonefistPower implements Power {
             // Slot 3 - mastery 60. Charge-up (rock gathers), then a
             // huge boulder with dust spiral; impact = debris explosion,
             // crack spokes, dust rings, shake for everyone nearby.
-            new Ability("Boulder Throw", 35f, 60, "Aim at a block: rip it out, {cast} again to throw it. Sneak+{cast} = 2x2 chunk!", CastType.PULL,
+            new Ability("Boulder Throw", 30f, 60, "Aim at a block: rip it out, it floats by your hand - LEFT CLICK throws it at your crosshair. {cast} again = drop (half stamina back). Sneak+{cast} = 2x2 chunk!", CastType.PULL,
                     (player, scale, mastery) -> com.omni.power.BoulderThrow.cast(
                             player, scale, mastery)),
             // Slot 4 - mastery 85. ULT: leap skyward, then crash down
             // like a meteor. Huge AoE, debris fountain, massive shake.
-            new Ability("Meteor Fist", 50f, 85, "Leap up and crash down like a meteor. Ult: destroys blocks.", CastType.SLAM, (player, scale, mastery) -> {
+            new Ability("Meteor Fist", 40f, 85, "Leap up and crash down like a meteor. Ult: destroys blocks.", CastType.SLAM, (player, scale, mastery) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
                 int tier = Fx.tier(mastery);
                 Vec3 look = player.getLookAngle();
@@ -209,15 +218,28 @@ public class StonefistPower implements Power {
                     Fx.aura(player, stoneBits(), 26, 1, Fx.n(8, tier));
                     Fx.aura(player, ParticleTypes.CLOUD, 26, 2, Fx.n(5, tier));
                     AbilityUtil.sound(player, SoundEvents.STONE_BREAK, 1.1f, 0.8f);
-                    // Crash down: slam wherever we land (~1.3s later).
-                    Fx.schedule(level, 26, () -> {
+                    // Crash down ON LANDING (v3.2.1 fix: the old
+                    // fixed 26-tick timer slammed mid-air, so the
+                    // crater formed in the sky). Dive after apex,
+                    // then poll for ground contact.
+                    Fx.schedule(level, 15, () -> {
                         if (!player.isAlive()) return;
+                        Vec3 v = player.getDeltaMovement();
+                        player.setDeltaMovement(v.x * 0.6, -1.35, v.z * 0.6);
+                        player.hurtMarked = true;
+                    });
+                    boolean[] slammed = {false};
+                    Fx.repeat(level, 2, 45, step -> {
+                        if (slammed[0] || !player.isAlive()) return;
+                        if (step < 8) return; // still rising
+                        if (!player.onGround() && step < 44) return;
+                        slammed[0] = true;
                         player.fallDistance = 0;
                         Vec3 center = player.position();
                         double radius = 7.5 * Fx.sizeMul(tier)
                                 * (mastery >= 100 ? 1.25 : 1.0);
                         for (LivingEntity e : AbilityUtil.nearby(player, center, radius)) {
-                            AbilityUtil.hurt(player, e, 9f * scale);
+                            AbilityUtil.hurt(player, e, 14f * scale); // ult AoE budget
                             Vec3 push = e.position().subtract(center).normalize().scale(2.0);
                             e.setDeltaMovement(push.x, 1.0, push.z);
                             e.hurtMarked = true;
@@ -225,8 +247,10 @@ public class StonefistPower implements Power {
                         // LOGICAL destruction: you crash INTO the
                         // ground here, so a wide shallow impact
                         // crater at the landing point is correct.
-                        com.omni.power.UltDestruction.destroyEllipsoid(level,
-                                center.add(0, 0.2, 0), 4.5, 1.9, 0xB08968, true);
+                        // v3.2.1: MOST destructive terrain ult -
+                        // deep crater + fissures + shockwave ring.
+                        com.omni.power.UltDestruction.meteorImpact(level,
+                                center.add(0, 0.2, 0));
                         Fx.flash(level, center.add(0, 0.8, 0), 0xB08968, tier);
                         Fx.burst(level, ParticleTypes.EXPLOSION, center.add(0, 0.8, 0),
                                 Fx.n(7, tier), 1.6, 0.0);

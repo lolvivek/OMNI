@@ -14,7 +14,7 @@ message/sound/particles/packet - never add feedback), and the
 cause decides the power (fire=Emberheart, lightning=Storm (id stormborn),
 fall/void=Voidwalker, explosion/crush=Stonefist, warden/deep
 dark=Warden, freezing/powder snow/stray=Frost (v2.9.0),
-poison/witch=Wood (v3.0.0), generic=random of 6 starters). Storm is electric BLUE with
+poison/witch=Wood (v3.0.0), wither/soul fire/soul sand valley/darkness=Spectral (v3.4.0, 8th power: timed Soul Sword passive 20-40s/cooldown 30-18s by mastery, HUD/K timer, lilac translucent weapon models in entity/SpectralModelEntity + client/SpectralModelRenderer, manager power/SpectralArsenal), generic=random of 7 starters (never Warden). Storm is electric BLUE with
 small purple accent particles (v2.9.0, owner). Connection
 passives (v3.0.0, owner controls): Storm sneak+right-click
 (empty hand) redstone = power its whole 1 chunk at 15
@@ -23,6 +23,18 @@ components), double-sneak stops; Emberheart sneak+right-click
 furnace = burns/smelts without fuel until double-sneak
 (EmberHeat manager, BurnTime via furnace NBT), same click
 lights campfire/candle/TNT. DoubleSneak = pure tap logic.
+Mastery XP v3.1.0 (MasteryXp.java): kill XP by mob max HP
+(weak6/normal12/strong25/elite60/huge150/boss500/player40),
+ability-hit max 7/cast, survive +2 hostile-only 5s cd,
+passive use +5 60s cd, curve 15+3L+L^2/40 (M85 16,985,
+M100 24,525). Connection passives v3.1.0 (ConnectionPassives.java):
+Frostwalker (still water freezes radius-2 disc underfoot,
+melts 3s after leaving, sneak=off, lava/flowing never),
+Voidwalker Unseen (sneak+light<=7 mobs lose/can't acquire,
+5s hit memory, 4-block close notice, fall dmg halved),
+Warden Normal sneak-tap Vibration Sense (client-only,
+moving entities radius 16 teal outlines through walls 2s,
+3s cd, still=invisible; Battle blind vision unchanged).
 Stonefist sneak+jump = earth travel (EarthSink v3.0.2):
 aim down = pit radius ~2, aim forward = 5x3x3 tunnel (floor
 kept), aim up-forward = staircase out, aim straight up =
@@ -39,9 +51,22 @@ matches attack physics, NO generic centre crater - Frost =
 spike-base holes + fragile freeze-shatter, Wood = root/trunk
 burst points, Tempest = strike points, Sonic = beam tunnel;
 only Inferno/Meteor Fist/Void impact crater where they truly
-explode/land. UltDestruction protections apply).
-ALL abilities are bare-hand castable: NO weapon/item requirement
-and no weapon-themed moves, unless the owner explicitly asks. Powers have 5
+explode/land. v3.2.1 signature shapes in UltDestruction.Shape:
+Inferno bowl+scorch rim, Tempest strike craters, Void body
+impact, Sonic beam tunnel, Frost spike holes, Wood root
+bursts, Meteor Fist MOST destructive (deep crater+fissures+
+shockwave ring, cap 560, damage unchanged). Protections apply).
+ALL abilities are bare-hand castable. Storm slot 2 Thunder
+Weapon Throw (v3.5.0) throws the HELD main-hand stack itself
+(same stack/enchantments return, durability cost 2, never
+breaks; empty hand = summoned temporary thunder axe; returns
+after death/unload, floats if inventory full; NO bound weapon
+item/hip - Mjolnir fully removed v3.5.0, do not re-add).
+Spectral v3.5.0: held spear, shootable chakrams, Spectral
+Hands slot 3, Crossbow slot 4. Wood vine one-hand alternating
+(free-hand aware, both busy=left), bloom triangle + green gas.
+Ember slot 1 Fireball. Other powers:
+no weapon/item requirement unless the owner asks. Powers have 5
 abilities unlocking at mastery 0/15/35/60/85 (ult) - NO skill
 tree / branching (removed v2.1.0, moves like v1.5). Passives
 unlock automatically M10/25/40/55/70/90, capstone M100
@@ -56,8 +81,9 @@ Mastery XP from abilities/kills/surviving; stat points from
 character XP. Catalyst is a legacy item (was scroll ingredient);
 mastery stored per power id (admin override keeps old mastery).
 
-All code/names/assets are original. Do not copy code, textures, names or
-text from other mods.
+All code/names/assets are original (v3.5.0 removed the only
+third-party asset). Do not copy other mods' code/textures/
+names/text; references are look/mechanic inspiration only.
 
 ## Tech stack (do not change without asking the owner)
 
@@ -72,7 +98,7 @@ text from other mods.
 ## Build / run
 
 ```bash
-./gradlew build        # jar -> build/libs/omni-3.0.2.jar
+./gradlew build        # jar -> build/libs/omni-3.1.0.jar
 ./gradlew runClient    # dev client (singleplayer test)
 ./gradlew runServer    # dev dedicated server (accept eula in run/)
 ```
@@ -332,3 +358,66 @@ docs/
 - Adding a field to `OmniData` but not to NBT → resets on logout.
 - Using `player.level()` particles on server without `ServerLevel`
   (`sendParticles` is server-only; see `AbilityUtil.particles`).
+
+## v3.6.0 notes
+Wood Whip grapple Spider-Man: range 24->40 mastery, pendulum
+rope, A/D steer (player.xxa), W zip/S lengthen (player.zza),
+jump/release launch boost, chain free, drain 2/s, grab r20.
+Giant Tree domain ult: aim16, 1s telegraph, roots r14 grab12
+3s drain, 20s domain caster+pets heal/stamina, enemy spore+
+slow, branch 8dmg/2s max2/target, vine trunk, 3 golden fruit,
+recast collapse slam+heal, fire ends domain, HUD timer.
+NO party/ally system ever (owner dropped it): other players
+are enemies, only caster + own tamed pets benefit.
+Wood Build PERMANENT 9 pieces (Wall/Ramp/Floor/Roof pyramid/
+Stairs/Door/Window/Pillar/Bridge), DOUBLE-TAP cast cycles
+(0.35s window, cycle-only+refund), single tap places after
+window, sneak+cast places (no cycle), cap 256 config
+building.woodBuildCap (refuse at cap, never auto-remove),
+sneak+attack own piece dismantles half refund, ownership in
+OmniData.buildPieces. Spawn protection OFF default (opt-in
+key spawnProtectionRadiusOptIn; old 64 key ignored). Wood
+Root Trap sneak = mass roots cap12/r10/+4 stamina per extra.
+Souls-like 6 stats (110 pts, cap40, tiers 20/35): Vigor=statHealth,
+Endurance=statStamina, Regen, Power, Strength (melee/thrown/
+boulder/hands +40% cap, knockback), Dexterity (speed/attack/
+projectile +20% cap, cooldown/lockout -15% cap). Stat ids
+0 Vigor 1 Endurance 2 Regen 3 Power 4 Strength 5 Dexterity,
+respec packet 9. Slot1 NO cooldown all powers, cost 12.
+
+## v3.5.1 notes
+Thunder Weapon anti-dupe: RESERVED lock from cast tick (windup
+included), one entity/owner spawn guard, claimReturn token
+(unregister+discard entity BEFORE restore), atomic inventory
+return, dedupe() merge on login + /omni cleanup. Trail dust
+small (0.65/0.55, every 2 ticks). Never restore a stack from
+an unregistered/orphan thunder entity.
+
+## v3.5.0 notes
+No Mjolnir ever. Storm slot2 throws held item/summoned axe, FULL destruction (hardness<0 only safe; config+spawn protection gate, not mobGriefing). Throw/catch right-arm only (owner pen reference). Soul Sword double-sneak toggle, no Y. Hammer/ground abilities clamp+ground-snap aim. Renderer hard-clamps shoulders: arms never backwards. Balance/stats per docs/BALANCE.md v3.5 section (110 pts, cap40, Battle HP max 99.5, slot CD 4/15/14/28/120).
+
+## v3.6.1 notes
+Hold-H healing has NO hand-rising/glow pose (owner): never send
+a CastAnimPacket for Heal, arms normal/idle. Visual only: low
+white (0xFFFFFF) + golden (0xFFD873->0xC98A1B) S_GLOW motes,
+3 per 6 ticks, G_RISE gently around body, no flash/swarm/hearts.
+
+## v3.6.2 notes
+Thunder Weapon Throw: head/tip-first along velocity, slight
+roll only, NO end-over-end tumble (renderer aligns +Y to
+position-delta velocity, diagonal tool sprite rotated 42deg,
+scale 0.95 / 0.72 near camera, summoned axe 0.80). Outbound
+2.2 blocks/tick, return accelerating cap 2.6 curved side/up
+arc tip-to-hand, swept 6-substep AABB hits. Trail blue
+streaks primary, purple small secondary, low count.
+Cooldown 4s (Ability exception), stamina 15, recall free
+and never resets cooldown. Range 32->40 by mastery.
+
+## v3.6.3 notes
+Thunder outgoing ONLY fix (return curve/catch good, do not
+change): spawn right-hand eye height (eye+look*0.9+
+right*0.35-0.15y), straight crosshair flight, renderer
+THROWN/STUCK orientation constant from synced spawn
+yaw/pitch YP(-yaw) XP(90+pitch) roll 90+-12 ZP42 diagonal.
+Held item render NONE context + bounds-normalized longest
+side ~1.05 blocks (huge modded models normal scale).

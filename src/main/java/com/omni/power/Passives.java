@@ -26,6 +26,23 @@ public final class Passives {
                           String iconPath) {}
 
     public static List<Passive> forPower(Power power) {
+        // Spectral's Soul Sword is a from-awakening passive
+        // with its own duration/cooldown (v3.4.0), listed first;
+        // the K screen shows its live timer on this row.
+        if (power.id().equals("spectral")) {
+            java.util.List<Passive> list = new java.util.ArrayList<>();
+            list.add(new Passive(0, "Soul Sword",
+                    "Summoned entering Battle / hostile near: "
+                            + "20-40s, auto-slash + deflect, then "
+                            + "30-18s cooldown.",
+                    "node/passive.png"));
+            list.addAll(baseList(power));
+            return list;
+        }
+        return baseList(power);
+    }
+
+    private static List<Passive> baseList(Power power) {
         return List.of(
                 new Passive(10, "Growing Power",
                         "+5% ability damage.", "node/damage.png"),

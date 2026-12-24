@@ -111,7 +111,7 @@ sessions, L = a project).
 
 ## Wood DONE v3.0.0 (2026-12-23) + logical ult destruction audit
 - Frost DONE v2.9.0: Frost Shard, Ice Dash, Glacial Prison, Ice Spikes, Absolute Zero (ult destroys blocks). Awaken: freezing/powder snow/stray. Storm recoloured electric blue + small purple accents.
-- Wood (ex-Thornweaver): Wood Whip, Root Trap, Poison Bloom, Wood Wall, Giant Tree (ult destroys blocks). Awaken: poison near-death. Reference: docs/references/wood-concept.webp — user: keep exactly same look as close as possible.
+- Wood (ex-Thornweaver): Wood Whip, Root Trap, Poison Bloom, Wood Build, Giant Tree (ult destroys blocks). Awaken: poison near-death. Reference: docs/references/wood-concept.webp — user: keep exactly same look as close as possible.
 - Wood passive: slow healing when near a tree / inside a forest (throttled biome+log check). NO green particle swarm — owner 2026-12-23: "no green partical swarmp its leggi"; healing is silent, hearts only.
 - Frost/Wood attacks use real models/blocks (ice crystal, ice trail/prison/spikes; vine arm, root models, flower, log wall, growing tree), not particles only — owner asked what attacks will use and approved the concept look.
 - Stormborn display name -> Storm. Frostborn -> Frost.
