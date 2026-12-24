@@ -7,7 +7,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 /** One channel, ten packets. Protocol version must match client/server. */
 public final class ModNetwork {
-    private static final String PROTOCOL = "14"; // v3.6.4: admin GUI packets (both sides must update)
+    private static final String PROTOCOL = "15"; // v3.6.5: slim admin panel packets (both sides must update)
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(OmniMod.MODID, "main"),
             () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);

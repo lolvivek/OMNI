@@ -239,9 +239,10 @@ src/main/java/com/omni/
                                and Passives (dark panel, simple list
                                + lines, hover tooltips).
   command/OmniCommands.java    ESSENTIALS ONLY: /omni help|info|power set|
-                               mastery set|level set|heal unlock|admin
-                               (admin=op2/SP/creative; rest = admin GUI
-                               client/AdminScreen + event/AdminLogic).
+                               mastery set|level set|heal unlock|
+                               awakening force|admin (admin=op2/SP/
+                               creative; panel = client/AdminScreen +
+                               event/AdminLogic + AdminSettings).
 src/main/resources/
   assets/omni/lang/en_us.json  Item/key names.
   assets/omni/models/item/     Item models.
@@ -441,3 +442,24 @@ op2/SP/creative, clamps, syncs target, refreshes snapshot).
 Scrolls + Catalyst deleted entirely (registry/items/
 models/textures/lang/recipe/command); old items vanish on
 world load. README install jar = current version.
+
+## v3.6.5 notes (protocol 15)
+Admin panel SLIM (owner): /omni admin = ONLY 8 power
+Enable/Disable toggles + Cooldowns True/False toggle.
+Nothing else ever goes back in (no mastery/level/points/
+respec/heal/reset/battle/stamina/clear/cleanup/target/
+force awakening). Disabled = NEW awakenings only
+(Awakening.powerForCauseEnabled: disabled cause rerolls
+to enabled starters, generic excludes disabled, all
+starters off = null silent fail, Warden never in fallback
+pool). Existing holders cast normally; /omni power set
+and /omni awakening force <player> <power> bypass
+disabled. Force awakening is a COMMAND:
+awaken immediately, random enabled starter if unnamed,
+error if already awakened. Cooldowns FALSE = ability
+cooldown gates skipped + timers cleared (OmniLogic),
+stamina still limits; heal/mode timers unaffected.
+Settings persist in event/AdminSettings SavedData
+(static cache + write-through per dimension, overworld
+authoritative; MinecraftServer.overworld/getLevel have
+no mapping in manual pipeline - do not call them).

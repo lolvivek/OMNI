@@ -22,11 +22,9 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * Essential /omni commands only (v3.6.4 cleanup - owner:
- * "commands are messed up, too many options, old names
- * living with new names; keep essentials, rest in admin
- * GUI"). Everything else (points, awakening, reset,
- * cleanup, respec, battle toggle, ...) is in /omni admin.
+ * Essential /omni commands only (v3.6.4 cleanup, v3.6.5
+ * admin panel slimmed to power enable/disable + cooldowns
+ * toggle; force awakening moved here as a command).
  * Scrolls are deleted entirely.
  *
  *   /omni help                            (everyone)
@@ -35,7 +33,10 @@ import net.minecraft.server.level.ServerPlayer;
  *   /omni mastery set <player> <0-100>    (admin)
  *   /omni level set <player> <level>      (admin)
  *   /omni heal unlock <player>            (admin)
- *   /omni admin [player]                  (admin, opens GUI)
+ *   /omni awakening force <player> [power] (admin)
+ *   /omni admin                           (admin, opens panel:
+ *                                          power enable/disable
+ *                                          + cooldowns true/false)
  *
  * <power> accepts ONLY the new names: pyreheart, tempest,
  * umbra, titanfist, warden, winterfall, heartwood,
@@ -126,7 +127,9 @@ public class OmniCommands {
             {"/omni mastery set Steve 50", "set Steve's mastery 0-100 (admin)"},
             {"/omni level set Steve 30", "set Steve's level (admin)"},
             {"/omni heal unlock Steve", "unlock healing for Steve (admin)"},
-            {"/omni admin [player]", "open admin menu: points, respec, awakening, reset... (admin)"},
+            {"/omni awakening force Steve", "force Steve's awakening, random enabled power (admin)"},
+            {"/omni awakening force Steve heartwood", "force a specific power, bypasses disabled (admin)"},
+            {"/omni admin", "admin panel: power enable/disable + cooldowns true/false (admin)"},
         };
         for (String[] l : lines) {
             src.sendSuccess(() -> helpLine(l[0], l[1]), false);
@@ -234,18 +237,68 @@ public class OmniCommands {
                 + p.getGameProfile().getName() + " (hold heal key).");
     }
 
-    /** /omni admin [player]: GUI opens on YOUR screen,
-     *  adjusting the target (default: yourself). */
-    private static int adminGui(CommandContext<CommandSourceStack> ctx)
-            throws CommandSyntaxException {
+    /** /omni admin: panel opens on YOUR screen (v3.6.5:
+     *  8 power enable/disable toggles + cooldowns toggle). */
+    private static int adminGui(CommandContext<CommandSourceStack> ctx) {
         if (!(ctx.getSource().getEntity()
                 instanceof ServerPlayer admin)) {
-            return err(ctx, "Admin menu needs a player screen - "
+            return err(ctx, "Admin panel needs a player screen - "
                     + "run /omni admin in game.");
         }
-        ServerPlayer target = target(ctx);
-        AdminLogic.open(admin, target);
+        AdminLogic.open(admin);
         return 1;
+    }
+
+    /**
+     * /omni awakening force <player> [power] (v3.6.5, moved
+     * out of the admin panel). No power = random ENABLED
+     * starter (admin-disabled powers excluded; if all are
+     * disabled it errors). A named power bypasses the
+     * disabled toggle, same as /omni power set. Only for
+     * players with no Main Power yet - use power set to
+     * change an existing one.
+     */
+    private static int awakeningForce(CommandContext<CommandSourceStack> ctx)
+            throws CommandSyntaxException {
+        ServerPlayer p = target(ctx);
+        String name = null;
+        try {
+            name = StringArgumentType.getString(ctx, "power");
+        } catch (IllegalArgumentException ignored) {
+            // Optional [power] omitted.
+        }
+        boolean[] awakened = {false};
+        OmniCapability.get(p).ifPresent(d ->
+                awakened[0] = d.isAwakened());
+        if (awakened[0]) {
+            return err(ctx, p.getGameProfile().getName()
+                    + " already has a Main Power. Use /omni power set "
+                    + p.getGameProfile().getName()
+                    + " <power> to change it.");
+        }
+        Power power;
+        if (name != null) {
+            power = Powers.byCommandName(name);
+            if (power == null) {
+                return err(ctx, "Unknown power '" + name
+                        + "'. Powers: " + powerNames());
+            }
+        } else {
+            String id = com.omni.power.Awakening.powerForCauseEnabled(
+                    com.omni.power.Awakening.Cause.GENERIC,
+                    p.level().random.nextDouble(),
+                    com.omni.event.AdminSettings.get(p).disabledPowers());
+            power = id == null ? null : Powers.byId(id);
+            if (power == null) {
+                return err(ctx, "All starter powers are disabled in "
+                        + "/omni admin - enable one or name a power: "
+                        + "/omni awakening force "
+                        + p.getGameProfile().getName() + " <power>");
+            }
+        }
+        OmniLogic.awaken(p, power);
+        return ok(ctx, p.getGameProfile().getName()
+                + " awakened " + power.displayName() + " (forced).");
     }
 
     // ---------- tree: essentials only ----------
@@ -299,11 +352,19 @@ public class OmniCommands {
                                         EntityArgument.player())
                                         .executes(OmniCommands::healUnlock))
                                 .executes(OmniCommands::healUnlock)))
+                .then(Commands.literal("awakening")
+                        .requires(OmniCommands::canUse)
+                        .then(Commands.literal("force")
+                                .then(Commands.argument("player",
+                                        EntityArgument.player())
+                                        .executes(OmniCommands::awakeningForce)
+                                        .then(powerArgNode()
+                                                .executes(OmniCommands::awakeningForce)))
+                                .executes(OmniCommands::awakeningForce)
+                                .then(powerArgNode()
+                                        .executes(OmniCommands::awakeningForce))))
                 .then(Commands.literal("admin")
                         .requires(OmniCommands::canUse)
-                        .executes(OmniCommands::adminGui)
-                        .then(Commands.argument("player",
-                                EntityArgument.player())
-                                .executes(OmniCommands::adminGui))));
+                        .executes(OmniCommands::adminGui)));
     }
 }

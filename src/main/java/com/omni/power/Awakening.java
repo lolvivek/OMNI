@@ -110,14 +110,45 @@ public final class Awakening {
             case FREEZE -> "frost";
             case POISON -> "wood";
             case SOUL -> "spectral";
-            case GENERIC -> {
-                String[] starters = {"emberheart", "stormborn",
-                        "voidwalker", "stonefist", "frost", "wood",
-                        "spectral"};
-                int i = (int) (Math.max(0.0, Math.min(0.999999, roll))
-                        * starters.length);
-                yield starters[i];
-            }
+            case GENERIC -> pickStarter(roll, java.util.Set.of());
         };
+    }
+
+    /** The 7 generic-awakening starters (never Warden). */
+    public static final String[] STARTERS = {"emberheart",
+            "stormborn", "voidwalker", "stonefist", "frost",
+            "wood", "spectral"};
+
+    private static String pickStarter(double roll,
+                                      java.util.Set<String> disabled) {
+        java.util.List<String> pool = new java.util.ArrayList<>();
+        for (String id : STARTERS) {
+            if (!disabled.contains(id)) pool.add(id);
+        }
+        if (pool.isEmpty()) return null;
+        int i = (int) (Math.max(0.0, Math.min(0.999999, roll))
+                * pool.size());
+        return pool.get(i);
+    }
+
+    /**
+     * Cause -> power honouring admin-disabled powers
+     * (v3.6.5 /omni admin toggles). A disabled cause power
+     * rerolls into the enabled starters; the generic pool
+     * excludes disabled; Warden is never in the fallback
+     * pool. Returns null when nothing can be awakened
+     * (all starters disabled) - caller treats it as a
+     * silent failed roll. Existing holders are untouched:
+     * this only gates NEW awakenings.
+     */
+    public static String powerForCauseEnabled(Cause cause, double roll,
+                                              java.util.Set<String> disabled) {
+        if (disabled == null || disabled.isEmpty()) {
+            return powerForCause(cause, roll);
+        }
+        if (cause == Cause.GENERIC) return pickStarter(roll, disabled);
+        String causePower = powerForCause(cause, roll);
+        if (!disabled.contains(causePower)) return causePower;
+        return pickStarter(roll, disabled);
     }
 }

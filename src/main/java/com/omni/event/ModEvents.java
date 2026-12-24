@@ -49,7 +49,8 @@ public class ModEvents {
     @SubscribeEvent
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            AdminLogic.register(player); // admin GUI selector
+            AdminLogic.register(player); // online tracking
+            AdminSettings.get(player); // warm admin settings cache
             // v2.7.0 upgrade safety: wings are gone - if a player
             // logged out mid-flight in an old version, vanilla
             // abilities may still say "flying". Turn flight off
@@ -325,13 +326,22 @@ public class ModEvents {
                 // SILENCE. Nothing here. That is the design.
                 return;
             }
+            var cause = causeOf(player, source);
+            // Admin-disabled powers (v3.6.5) never awaken new
+            // players; a disabled cause rerolls to enabled
+            // starters, all-disabled = silent failed roll.
+            String powerId = com.omni.power.Awakening
+                    .powerForCauseEnabled(cause,
+                            player.level().random.nextDouble(),
+                            AdminSettings.get(player).disabledPowers());
+            var power = powerId == null ? null : Powers.byId(powerId);
+            if (power == null) {
+                data.awakeningAttempts++;
+                return; // SILENCE, same as a failed roll.
+            }
             // Survive the hit that awakened you.
             if (after <= 0) event.setAmount(Math.max(0f, before - 1f));
-            var cause = causeOf(player, source);
-            String powerId = com.omni.power.Awakening.powerForCause(
-                    cause, player.level().random.nextDouble());
-            var power = Powers.byId(powerId);
-            if (power != null) OmniLogic.awaken(player, power);
+            OmniLogic.awaken(player, power);
         });
     }
 

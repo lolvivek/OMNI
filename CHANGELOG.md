@@ -1,5 +1,32 @@
 # Changelog
 
+## 3.6.5
+
+- **Admin panel slimmed** (owner): `/omni admin` now shows
+  ONLY the 8 Main Powers (PYREHEART/TEMPEST/UMBRA/
+  TITANFIST/WARDEN/WINTERFALL/HEARTWOOD/SOULFORGE) with an
+  Enable/Disable toggle each, plus a **Cooldowns
+  True/False** toggle. Removed from the panel: mastery,
+  level, stat points, respec, heal, reset, battle toggle,
+  stamina refill, clear cooldowns, cleanup, target
+  selector, force awakening.
+  - Disabled power = new players cannot awaken it. A
+    disabled cause rerolls into the enabled starters, the
+    generic pool excludes disabled, and if all starters
+    are disabled awakening silently cannot happen.
+    **Existing holders are untouched** and keep casting;
+    admin `/omni power set` still equips a disabled power.
+  - Cooldowns False = all ability cooldowns are zero
+    (stamina still limits); live timers clear instantly.
+  - Settings persist across restart (SavedData).
+- **Force awakening moved to commands**:
+  `/omni awakening force <player> [power]` (admin). No
+  power = random enabled starter; named power bypasses
+  the disabled toggle. Errors if the player already has
+  a Main Power (use `/omni power set` to change it).
+- Protocol 15 (slim admin packets): client AND server
+  must both update to v3.6.5.
+
 ## 3.6.4
 
 - **HEARTWOOD Wood Build structure change fixed**: piece

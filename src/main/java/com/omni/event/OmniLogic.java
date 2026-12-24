@@ -200,6 +200,9 @@ public final class OmniLogic {
             // and deduct NO stamina. Client is edge-triggered
             // too; this is the server guarantee.
             long nowTick = player.level().getGameTime();
+            // Admin panel cooldown toggle (v3.6.5): FALSE =
+            // every ability cooldown is 0 (stamina still limits).
+            boolean cooldownsOn = AdminSettings.cooldownsOn(player);
             // Giant Tree recast: collapse domain early (free,
             // ult cooldown from first cast keeps running).
             if (data.powerId.equals("wood")
@@ -255,7 +258,7 @@ public final class OmniLogic {
                 return;
             }
             // Warden punch on cooldown: no stamina, no fake animation.
-            if (power.id().equals("warden") && slot == 0
+            if (cooldownsOn && power.id().equals("warden") && slot == 0
                     && nowTick < data.punchCooldownEnd) {
                 player.displayClientMessage(Component.literal(
                         "Super Punch ready in "
@@ -295,7 +298,7 @@ public final class OmniLogic {
                 sync(player);
                 return;
             }
-            if (isMeteor && nowTick < data.meteorCooldownEnd) {
+            if (cooldownsOn && isMeteor && nowTick < data.meteorCooldownEnd) {
                 player.displayClientMessage(Component.literal(
                         "☄ Meteor Call ready in "
                         + ((data.meteorCooldownEnd - nowTick + 19) / 20) + "s")
@@ -303,7 +306,7 @@ public final class OmniLogic {
                 AbilityUtil.sound(player, SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.6f);
                 return;
             }
-            if ((isVoidGrasp || isBoulder) && nowTick < data.grabCooldownEnd) {
+            if (cooldownsOn && (isVoidGrasp || isBoulder) && nowTick < data.grabCooldownEnd) {
                 player.displayClientMessage(Component.literal(
                         ability.name() + " ready in "
                         + ((data.grabCooldownEnd - nowTick + 19) / 20) + "s")
@@ -323,7 +326,7 @@ public final class OmniLogic {
                 return;
             }
             // Cooldown gate (v3.5.0): no stamina, no animation.
-            if (slot < data.abilityCooldownEnd.length
+            if (cooldownsOn && slot < data.abilityCooldownEnd.length
                     && nowTick < data.abilityCooldownEnd[slot]) {
                 player.displayClientMessage(Component.literal(
                         "⏳ " + ability.name() + " ready in "
@@ -379,7 +382,16 @@ public final class OmniLogic {
             // Slot 1 (first move) has NO cooldown on any power:
             // stamina cost + cast lockout are the limiter.
             // Dexterity shaves other cooldowns up to 15%.
-            if (slot == 0) {
+            if (!cooldownsOn) {
+                // No cooldown timers at all while FALSE (also
+                // clears meteor/grab/punch/boom ends the
+                // ability managers just set, so HUD stays clean).
+                java.util.Arrays.fill(data.abilityCooldownEnd, 0);
+                data.meteorCooldownEnd = 0;
+                data.grabCooldownEnd = 0;
+                data.punchCooldownEnd = 0;
+                data.boomCooldownEnd = 0;
+            } else if (slot == 0) {
                 data.abilityCooldownEnd[0] = 0;
             } else if (data.stamina < staminaBefore - 0.01f
                     && slot < data.abilityCooldownEnd.length) {

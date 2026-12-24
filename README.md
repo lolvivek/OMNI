@@ -2,7 +2,7 @@
 
 **Survive near death. Awaken a power. Master it.**
 
-`Minecraft 1.20.1` · `Forge 47.x` · `v3.6.4` · `MIT`
+`Minecraft 1.20.1` · `Forge 47.x` · `v3.6.5` · `MIT`
 
 Omni is a superpower mod with **8 Main Powers**. You don't choose
 yours — when damage drops you to 2 hearts, there is a rare chance
@@ -187,16 +187,19 @@ your actual keys.
 ## Install
 
 1. Install **Forge 1.20.1 (47.x)**.
-2. Download `omni-3.6.4.jar` from
+2. Download `omni-3.6.5.jar` from
    [Releases](https://github.com/lolvivek/OMNI/releases).
 3. Drop it in your `mods/` folder. On a server, **every player
    and the server** need the same version.
 
 ## Commands (admin)
 
-Essential commands only. Everything else (stat points,
-respec, awakening force, reset, cleanup, battle toggle...)
-is in the **admin menu GUI**: `/omni admin [player]`.
+Essential commands only. The **admin panel** `/omni admin`
+has just two things: enable/disable each Main Power for
+new awakenings (existing holders keep a disabled power,
+and `/omni power set` still equips it) and a Cooldowns
+True/False toggle (False = all ability cooldowns zero,
+stamina still limits).
 Power names are the new names only: `pyreheart`, `tempest`,
 `umbra`, `titanfist`, `warden`, `winterfall`, `heartwood`,
 `soulforge`. Player name may be omitted = yourself.
@@ -208,17 +211,19 @@ Power names are the new names only: `pyreheart`, `tempest`,
 /omni mastery set Steve 50        set Steve's mastery 0-100
 /omni level set Steve 30          set Steve's level
 /omni heal unlock Steve           unlock healing for Steve
-/omni admin [player]              open admin menu GUI
+/omni awakening force Steve       force awakening (random enabled)
+/omni awakening force Steve heartwood  force specific power
+/omni admin                       power on/off + cooldowns panel
 ```
 
-Admin = op level 2 (or singleplayer / creative). The admin
-menu has a target-player selector and buttons for power,
-mastery, level, stat points, respec, heal, awakening,
-battle mode, stamina, cooldowns, cleanup and reset.
+Admin = op level 2 (or singleplayer / creative). Panel
+settings persist across restart. A disabled power's cause
+rerolls into enabled starters; if all starters are
+disabled, awakening silently cannot happen.
 
 ## For developers
 
-Build with JDK 17: `./gradlew build` → `build/libs/omni-3.6.4.jar`.
+Build with JDK 17: `./gradlew build` → `build/libs/omni-3.6.5.jar`.
 
 - [AGENTS.md](AGENTS.md) — read this first (AI assistants too)
 - [docs/POWER_TEMPLATE.md](docs/POWER_TEMPLATE.md) — add your
@@ -228,17 +233,20 @@ Build with JDK 17: `./gradlew build` → `build/libs/omni-3.6.4.jar`.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — what's planned
 - [CHANGELOG.md](CHANGELOG.md) — version history
 
-## v3.6.4 highlights
+## v3.6.5 highlights
 
+- **Admin panel slimmed** (`/omni admin`): ONLY 8 power
+  Enable/Disable toggles + Cooldowns True/False. Disabled =
+  new players cannot awaken that power; existing holders
+  keep using it; `/omni power set` still equips it.
+  Settings persist across restart.
+- **Force awakening is a command**:
+  `/omni awakening force <player> [power]` — random enabled
+  starter, or a named power (bypasses disabled).
 - **HEARTWOOD Wood Build**: double-sneak (tap-tap) cycles all
-  10 structure pieces (Block/Wall/Ramp/Floor/Roof/Stairs/Door/
-  Window/Pillar/Bridge), cast places instantly.
-- **Clean commands + admin GUI**: essentials only
-  (`power/mastery/level/heal/info/help`), everything else in
-  `/omni admin [player]`. New power names only in commands.
-- **Scrolls + Catalyst deleted** — Awakening is the way in.
-- **Thunder throw** flies straight head-first, heavy knockback,
-  curved return; Normal-mode Thunder Dash is shorter, no damage.
+  10 structure pieces, cast places instantly.
+- **Clean commands**: essentials only, new power names only.
+  Scrolls + Catalyst deleted — Awakening is the way in.
 
 ## Earlier highlights (v3.5.0)
 

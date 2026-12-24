@@ -1340,6 +1340,76 @@ public class TestOmni {
                         && !com.omni.power.DoubleSneak.isDouble(-1, 100,
                         com.omni.power.DoubleSneak.SWORD_WINDOW_TICKS),
                 "v3.6.4 double-sneak window 0.6s (12 ticks)");
+        // v3.6.5 admin panel: disabled powers gate NEW
+        // awakenings only.
+        java.util.Set<String> noWood = java.util.Set.of("wood");
+        check(com.omni.power.Awakening.powerForCauseEnabled(
+                        com.omni.power.Awakening.Cause.POISON, 0.0,
+                        noWood).equals("emberheart"),
+                "v3.6.5 disabled cause power rerolls to enabled starter");
+        boolean genericNeverWood = true;
+        for (int i = 0; i < 100; i++) {
+            String id = com.omni.power.Awakening.powerForCauseEnabled(
+                    com.omni.power.Awakening.Cause.GENERIC, i / 100.0,
+                    noWood);
+            genericNeverWood &= id != null && !id.equals("wood")
+                    && !id.equals("warden");
+        }
+        check(genericNeverWood,
+                "v3.6.5 generic pool excludes disabled + warden");
+        check(com.omni.power.Awakening.powerForCauseEnabled(
+                        com.omni.power.Awakening.Cause.WARDEN, 0.5,
+                        noWood).equals("warden"),
+                "v3.6.5 enabled warden cause still gives warden");
+        java.util.Set<String> allStartersOff = new java.util.HashSet<>(
+                java.util.List.of(com.omni.power.Awakening.STARTERS));
+        check(com.omni.power.Awakening.powerForCauseEnabled(
+                        com.omni.power.Awakening.Cause.GENERIC, 0.5,
+                        allStartersOff) == null
+                        && com.omni.power.Awakening.powerForCauseEnabled(
+                                com.omni.power.Awakening.Cause.FIRE, 0.5,
+                                allStartersOff) == null,
+                "v3.6.5 all starters disabled = no awakening (null)");
+        java.util.Set<String> allOff = new java.util.HashSet<>(allStartersOff);
+        allOff.add("warden");
+        check(com.omni.power.Awakening.powerForCauseEnabled(
+                        com.omni.power.Awakening.Cause.WARDEN, 0.5,
+                        allOff) == null,
+                "v3.6.5 all 8 disabled = no awakening (null)");
+        check(com.omni.power.Awakening.powerForCauseEnabled(
+                        com.omni.power.Awakening.Cause.POISON, 0.5,
+                        java.util.Set.of()).equals("wood"),
+                "v3.6.5 nothing disabled = cause power unchanged");
+        // Existing holder: disabling never touches cast path -
+        // OmniLogic has no disabled check; holder data intact.
+        OmniData holder = new OmniData();
+        holder.adminSetPower("wood");
+        check(holder.isAwakened() && holder.powerId.equals("wood"),
+                "v3.6.5 existing holder keeps disabled power");
+        // AdminSettings persistence round-trip (SavedData NBT).
+        com.omni.event.AdminSettings settings =
+                new com.omni.event.AdminSettings();
+        check(settings.cooldownsEnabled()
+                        && !settings.isDisabled("wood"),
+                "v3.6.5 settings default cooldowns TRUE, all enabled");
+        check(settings.togglePower("wood") && settings.isDisabled("wood")
+                        && !settings.togglePower("wood")
+                        && !settings.isDisabled("wood"),
+                "v3.6.5 power toggle flips disabled state");
+        settings.togglePower("frost");
+        check(!settings.toggleCooldowns()
+                        && !settings.cooldownsEnabled(),
+                "v3.6.5 cooldown toggle flips to FALSE");
+        com.omni.event.AdminSettings loaded =
+                com.omni.event.AdminSettings.load(
+                        settings.save(new net.minecraft.nbt.CompoundTag()));
+        check(loaded.isDisabled("frost") && !loaded.isDisabled("wood")
+                        && !loaded.cooldownsEnabled(),
+                "v3.6.5 settings survive NBT save/load (restart)");
+        check(com.omni.event.AdminSettings.load(
+                        new net.minecraft.nbt.CompoundTag())
+                        .cooldownsEnabled(),
+                "v3.6.5 old save without key defaults cooldowns TRUE");
         System.out.println("ALL TESTS PASSED");
     }
 }
