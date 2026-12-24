@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.png" alt="Omni logo" width="180" /></p>
+
 # Omni
 
 **Survive near death. Awaken a power. Master it.**
