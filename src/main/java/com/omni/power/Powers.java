@@ -44,29 +44,40 @@ public final class Powers {
 
     /** Internal ids never change (save compat). Display
      *  names: PYREHEART/TEMPEST/UMBRA/TITANFIST/THE WARDEN/
-     *  WINTERFALL/HEARTWOOD/SOULFORGE. Old names + new names
-     *  both work as command aliases. */
-    public static final java.util.Map<String, String> ALIASES =
-            java.util.Map.ofEntries(
-                    java.util.Map.entry("pyreheart", "emberheart"),
-                    java.util.Map.entry("ember", "emberheart"),
-                    java.util.Map.entry("tempest", "stormborn"),
-                    java.util.Map.entry("storm", "stormborn"),
-                    java.util.Map.entry("umbra", "voidwalker"),
-                    java.util.Map.entry("void", "voidwalker"),
-                    java.util.Map.entry("titanfist", "stonefist"),
-                    java.util.Map.entry("stone", "stonefist"),
-                    java.util.Map.entry("thewarden", "warden"),
-                    java.util.Map.entry("winterfall", "frost"),
-                    java.util.Map.entry("heartwood", "wood"),
-                    java.util.Map.entry("soulforge", "spectral"));
+     *  WINTERFALL/HEARTWOOD/SOULFORGE. Commands accept ONLY
+     *  the new names (v3.6.4 cleanup - old names like
+     *  emberheart/storm/wood no longer work in commands,
+     *  help or tab-complete; saved data still uses ids). */
+    public static final java.util.Map<String, String> COMMAND_NAMES =
+            new java.util.LinkedHashMap<>();
+    static {
+        COMMAND_NAMES.put("pyreheart", "emberheart");
+        COMMAND_NAMES.put("tempest", "stormborn");
+        COMMAND_NAMES.put("umbra", "voidwalker");
+        COMMAND_NAMES.put("titanfist", "stonefist");
+        COMMAND_NAMES.put("warden", "warden");
+        COMMAND_NAMES.put("winterfall", "frost");
+        COMMAND_NAMES.put("heartwood", "wood");
+        COMMAND_NAMES.put("soulforge", "spectral");
+    }
+
+    /** Command/GUI lookup: new name -> power, else null.
+     *  Internal ids and old names are rejected here. */
+    @Nullable
+    public static Power byCommandName(String name) {
+        if (name == null) return null;
+        String id = COMMAND_NAMES.get(name.toLowerCase());
+        return id == null ? null : byId(id);
+    }
 
     @Nullable
     public static Power byId(String id) {
         if (id == null) return null;
         String key = id.toLowerCase().replace(" ", "")
                 .replace("_", "").replace("-", "");
-        String resolved = ALIASES.getOrDefault(key, id.toLowerCase());
+        // Internal lookup: exact id, or a NEW display name.
+        String resolved = COMMAND_NAMES.getOrDefault(key,
+                id.toLowerCase());
         for (Power p : ALL) if (p.id().equals(resolved)) return p;
         return null;
     }

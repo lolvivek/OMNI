@@ -13,14 +13,14 @@ import java.util.Set;
  * persists through logout and (via the clone event) through death.
  * The Main Power is gained by rare cause-based Awakening
  * (v2.8.0): near-death damage rolls with a pity chance, the
- * cause decides the power, failure is silent. Scrolls are
- * legacy/admin only. ONE Main Power, permanent, no switching.
+ * cause decides the power, failure is silent. Scrolls
+ * deleted in v3.6.4. ONE Main Power, permanent, no switching.
  */
 public class OmniData implements INBTSerializable<CompoundTag> {
 
     /** Id of the MAIN power, "" = none learned yet. ONE per
-     *  player, permanent (v2.7.0) - scrolls cannot change it;
-     *  only admin /omni commands can override. */
+     *  player, permanent - only admin /omni power set or the
+     *  admin GUI can override it. */
     public String powerId = "";
     /** Legacy multi-power set, kept for save compat: now holds
      *  at most the main power (migration drops the rest). */
@@ -289,7 +289,7 @@ public class OmniData implements INBTSerializable<CompoundTag> {
     /** Armed = healed above 6 HP since the last roll, so the
      *  next threshold crossing may roll. Saved (anti-farm). */
     public boolean awakeningArmed = true;
-    /** Admin test hook (/omni awakening force): next roll
+    /** Admin test hook (admin GUI Force Awaken): next roll
      *  always succeeds. Saved, cleared when it fires. */
     public boolean awakeningForceNext = false;
 
@@ -307,14 +307,14 @@ public class OmniData implements INBTSerializable<CompoundTag> {
     public transient long lastCycleTick = -1000;
 
     // ---------- derived values ----------
-    /** Has an active power (learned from a scroll). */
+    /** Has an active Main Power (awakened / admin-set). */
     public boolean isAwakened() { return powerId != null && !powerId.isEmpty(); }
     public boolean hasLearned(String id) { return learnedPowers.contains(id); }
 
     /**
-     * Learn a MAIN power (legacy scroll / awakening). Only works if the player
-     * has no main power yet - a main power can never be changed
-     * by a scroll (v2.7.0).
+     * Learn a MAIN power (awakening). Only works if the player
+     * has no main power yet - it is permanent; only admin
+     * commands / admin GUI can override it.
      * @return true if this became the main power.
      */
     public boolean learnPower(String id) {
@@ -326,7 +326,7 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         return true;
     }
 
-    /** Admin override (/omni power give|set): replace main power. */
+    /** Admin override (/omni power set / admin GUI): replace main power. */
     public boolean adminSetPower(String id) {
         boolean isNew = !id.equals(powerId);
         powerId = id;

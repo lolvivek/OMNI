@@ -2,13 +2,9 @@ package com.omni;
 
 import com.omni.capability.OmniCapability;
 import com.omni.client.ClientSetup;
-import com.omni.item.CatalystItem;
-import com.omni.item.PowerScrollItem;
 import com.omni.network.ModNetwork;
 import com.mojang.logging.LogUtils;
-import net.minecraft.world.item.Item;
 import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.fml.common.Mod;
@@ -19,17 +15,15 @@ import net.minecraftforge.registries.RegistryObject;
 import org.slf4j.Logger;
 
 /**
- * Omni - learn superpowers from Power Scrolls (chests, mob drops,
- * crafting), switch learned powers with G, cast bare-handed.
+ * Omni - survive near death, awaken 1 of 8 Main Powers
+ * (rare cause-based Awakening), cast bare-handed.
+ * Scrolls deleted entirely in v3.6.4 (owner).
  * Original code written for learning / personal use.
  */
 @Mod(OmniMod.MODID)
 public class OmniMod {
     public static final String MODID = "omni";
     public static final Logger LOGGER = LogUtils.getLogger();
-
-    public static final DeferredRegister<Item> ITEMS =
-            DeferredRegister.create(ForgeRegistries.ITEMS, MODID);
 
     public static final DeferredRegister<net.minecraft.world.level.block.Block> BLOCKS =
             DeferredRegister.create(ForgeRegistries.BLOCKS, MODID);
@@ -101,50 +95,12 @@ public class OmniMod {
                             .noSave()
                             .build("spectral_model"));
 
-    /** Crafting ingredient for Power Scrolls (no longer rerolls). */
-    public static final RegistryObject<Item> CATALYST = ITEMS.register("catalyst",
-            () -> new CatalystItem(new Item.Properties().stacksTo(16)));
-
-    /** Power Scrolls: right-click to learn that power (only way). */
-    public static final RegistryObject<Item> EMBERHEART_SCROLL = ITEMS.register(
-            "emberheart_scroll",
-            () -> new PowerScrollItem(new Item.Properties().stacksTo(16), "emberheart"));
-    public static final RegistryObject<Item> STORMBORN_SCROLL = ITEMS.register(
-            "stormborn_scroll",
-            () -> new PowerScrollItem(new Item.Properties().stacksTo(16), "stormborn"));
-    public static final RegistryObject<Item> VOIDWALKER_SCROLL = ITEMS.register(
-            "voidwalker_scroll",
-            () -> new PowerScrollItem(new Item.Properties().stacksTo(16), "voidwalker"));
-    public static final RegistryObject<Item> STONEFIST_SCROLL = ITEMS.register(
-            "stonefist_scroll",
-            () -> new PowerScrollItem(new Item.Properties().stacksTo(16), "stonefist"));
-
-    public static final RegistryObject<Item> WARDEN_SCROLL = ITEMS.register(
-            "warden_scroll",
-            () -> new PowerScrollItem(new Item.Properties().stacksTo(16), "warden"));
-
-    public static final RegistryObject<Item> FROST_SCROLL = ITEMS.register(
-            "frost_scroll",
-            () -> new PowerScrollItem(new Item.Properties().stacksTo(16), "frost"));
-
-    public static final RegistryObject<Item> WOOD_SCROLL = ITEMS.register(
-            "wood_scroll",
-            () -> new PowerScrollItem(new Item.Properties().stacksTo(16), "wood"));
-
-    public static final RegistryObject<Item> SPECTRAL_SCROLL = ITEMS.register(
-            "spectral_scroll",
-            () -> new PowerScrollItem(new Item.Properties().stacksTo(16), "spectral"));
-
-
-
     public OmniMod() {
         OmniConfig.register();
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
-        ITEMS.register(modBus);
         BLOCKS.register(modBus);
         ENTITIES.register(modBus);
         com.omni.registry.ModParticles.TYPES.register(modBus);
-        modBus.addListener(this::addCreativeTabItems);
         modBus.addListener(OmniCapability::register);
         ModNetwork.register();
 
@@ -152,17 +108,4 @@ public class OmniMod {
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientSetup.init(modBus));
     }
 
-    private void addCreativeTabItems(BuildCreativeModeTabContentsEvent event) {
-        if (event.getTabKey().location().getPath().equals("ingredients")) {
-            event.accept(CATALYST);
-            event.accept(EMBERHEART_SCROLL);
-            event.accept(STORMBORN_SCROLL);
-            event.accept(VOIDWALKER_SCROLL);
-            event.accept(STONEFIST_SCROLL);
-            event.accept(WARDEN_SCROLL);
-            event.accept(FROST_SCROLL);
-            event.accept(WOOD_SCROLL);
-            event.accept(SPECTRAL_SCROLL);
-        }
-    }
 }

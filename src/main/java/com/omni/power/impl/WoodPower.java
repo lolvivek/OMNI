@@ -43,8 +43,8 @@ import java.util.UUID;
  *  - Poison Bloom: giant purple flower MODEL opens, poison
  *    cloud (small particle counts - owner: no swarms, lag)
  *  - Wood Build: PERMANENT structures, 10 pieces (block/wall/ramp/
- *    floor/roof/stairs/door/window/pillar/bridge), double-tap
- *    cast cycles, ghost preview, cap 256 (WoodBuild manager)
+ *    floor/roof/stairs/door/window/pillar/bridge), double-sneak cycles
+ *    piece, cast places instantly, ghost preview, cap 256
  *  - Wood Wall: real oak-log wall grows block by block
  *  - Giant Tree (ult): aim ground range 16, 1s telegraph
  *    root circle, tree grows ~2s (reference shape), roots
@@ -466,7 +466,7 @@ public class WoodPower implements Power {
             // (v3.3.0, replaces Wood Wall; owner correction:
             // Poison Bloom slot 3 stays unchanged).
             new Ability("Wood Build", com.omni.power.WoodBuild.COST, 60,
-                    "PERMANENT building: tap cast = place piece, DOUBLE-TAP cast = change piece (Block/Wall/Ramp/Floor/Roof/Stairs/Door/Window/Pillar/Bridge). Ghost preview shows placement. Sneak+attack own piece = dismantle (partial refund). Cap 256 pieces.",
+                    "PERMANENT building: tap cast = place piece, DOUBLE-SNEAK = change piece, cast = place instantly (Block/Wall/Ramp/Floor/Roof/Stairs/Door/Window/Pillar/Bridge). Ghost preview shows placement. Sneak+attack own piece = dismantle (partial refund). Cap 256 pieces.",
                     CastType.POINT, false, (player, scale, mastery) ->
                     com.omni.power.WoodBuild.cast(player)),
             // Slot 4 - mastery 85. ULT: giant tree grows.

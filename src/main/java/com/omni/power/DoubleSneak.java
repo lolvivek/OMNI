@@ -28,6 +28,8 @@ public final class DoubleSneak {
                 && now - lastStart <= window;
     }
 
-    /** Soul Sword toggle window: 0.4s. */
-    public static final long SWORD_WINDOW_TICKS = 8;
+    /** Double-sneak window 0.6s (12 ticks): Soul Sword
+     *  toggle + Wood Build piece cycle. Was 0.4s - too
+     *  tight, natural tap-tap missed it (owner report). */
+    public static final long SWORD_WINDOW_TICKS = 12;
 }

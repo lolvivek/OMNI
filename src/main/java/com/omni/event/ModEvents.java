@@ -49,6 +49,7 @@ public class ModEvents {
     @SubscribeEvent
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            AdminLogic.register(player); // admin GUI selector
             // v2.7.0 upgrade safety: wings are gone - if a player
             // logged out mid-flight in an old version, vanilla
             // abilities may still say "flying". Turn flight off
@@ -687,10 +688,10 @@ public class ModEvents {
         WAS_SNEAKING.put(player.getUUID(), sneaking);
         long now = player.level().getGameTime();
         if (!sneaking && was) {
-            // Sneak released: was it a short TAP (<=6 ticks)?
+            // Sneak released: was it a short TAP (<=10 ticks)?
             long since = SNEAK_HELD_SINCE.getOrDefault(
                     player.getUUID(), -1L);
-            if (since >= 0 && now - since <= 6) {
+            if (since >= 0 && now - since <= 10) {
                 LAST_SNEAK_TAP_END.put(player.getUUID(), now);
             }
             return;
@@ -710,19 +711,44 @@ public class ModEvents {
             return;
         }
         // Spectral Soul Sword toggle: double TAP (two short
-        // sneak taps, second start within 0.4s of first start).
+        // sneak taps, second start within 0.6s of first start).
         // Spectral only - Warden pulse / Wood sneak casts /
         // Storm-Ember connection are other powers, no conflict.
         // Guards: not while using item, not right after a
         // sneak-cast ability (lastAbilityTick), hold != tap.
         boolean[] isSpectral = {false};
+        boolean[] woodBuild = {false};
         long[] lastCast = {-1000};
         OmniCapability.get(player).ifPresent(d -> {
             isSpectral[0] = "spectral".equals(d.powerId);
+            woodBuild[0] = "wood".equals(d.powerId)
+                    && Math.floorMod(d.selectedSlot, 5) == 3
+                    && d.masteryLevel("wood") >= 60;
             lastCast[0] = d.lastAbilityTick;
         });
         long lastTapEnd = LAST_SNEAK_TAP_END.getOrDefault(
                 player.getUUID(), -1L);
+        // HEARTWOOD Wood Build (v3.6.4): double-sneak tap-tap
+        // ONLY (second start within 0.6s, first tap short)
+        // cycles the structure piece. Owner tried it and it
+        // did nothing at the old 0.4s window - widened, and
+        // cast stays instant place (NO double-tap cast).
+        // Guards mirror Soul Sword:
+        // holding sneak never cycles (tap must be short),
+        // and a sneak+cast placement just before (lastCast)
+        // does not turn into a cycle. Spectral-only sword
+        // toggle below cannot conflict (different power).
+        if (woodBuild[0]
+                && com.omni.power.DoubleSneak.isDouble(last, now,
+                        com.omni.power.DoubleSneak.SWORD_WINDOW_TICKS)
+                && lastTapEnd > last
+                && now - lastCast[0] > 10
+                && !player.isUsingItem()) {
+            com.omni.power.WoodBuild.cyclePiece(player);
+            LAST_SNEAK_START.put(player.getUUID(), -1L);
+            LAST_SNEAK_TAP_END.put(player.getUUID(), -1L);
+            return;
+        }
         if (isSpectral[0]
                 && com.omni.power.DoubleSneak.isDouble(last, now,
                         com.omni.power.DoubleSneak.SWORD_WINDOW_TICKS)
@@ -844,6 +870,7 @@ public class ModEvents {
     @SubscribeEvent
     public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            AdminLogic.unregister(player);
             com.omni.power.VoidGrab.release(player);
             com.omni.power.BoulderThrow.release(player);
             com.omni.power.WardenForm.cleanup(player);

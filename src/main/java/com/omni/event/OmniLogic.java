@@ -42,9 +42,9 @@ public final class OmniLogic {
     }
 
     /**
-     * Set the player's MAIN power with fanfare. Used by legacy
-     * scrolls (only when they have no main power yet) and by
-     * admin /omni commands (override). The normal route is
+     * Set the player's MAIN power with fanfare. Used by
+     * admin /omni power set + admin GUI (override). The
+     * normal route is
      * rare Awakening (v2.8.0, see awaken()). Bare-hand casting.
      * @return true if this was a NEW main power for the player.
      */
@@ -200,16 +200,6 @@ public final class OmniLogic {
             // and deduct NO stamina. Client is edge-triggered
             // too; this is the server guarantee.
             long nowTick = player.level().getGameTime();
-            // Wood Build double-tap: second tap within 0.35s
-            // cycles the piece ONLY (no placement, no stamina,
-            // no cooldown) - must bypass cast lockout/cooldown.
-            if (data.powerId.equals("wood")
-                    && Math.floorMod(data.selectedSlot, 5) == 3
-                    && com.omni.power.WoodBuild.hasPending(player)) {
-                com.omni.power.WoodBuild.cycleOnly(player);
-                data.castLockoutEnd = nowTick + 3;
-                return;
-            }
             // Giant Tree recast: collapse domain early (free,
             // ult cooldown from first cast keeps running).
             if (data.powerId.equals("wood")

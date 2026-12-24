@@ -42,8 +42,8 @@ ceiling shaft + lift. NATURAL-earth allowlist only v3.0.1 -
 crafted base blocks and ores/valuables never, no drops,
 stamina+cooldown, mobGriefing, TEMPORARY: originals restore
 (pit 5s, tunnel 8s), restore waits if occupied (never
-push-out/suffocate). Scrolls are legacy/admin
-only (no loot/drops/crafting). ONE Main Power per player,
+push-out/suffocate). Scrolls DELETED entirely
+(v3.6.4: items/catalyst/recipe/command gone). ONE Main Power per player,
 permanent; admin /omni commands are the only override. No
 power switching. No gods/mythology framing (owner rejected).
 Slot-5 ults destroy blocks LOGICALLY (v3.0.0 audit: shape
@@ -78,8 +78,7 @@ unlock forever, press H (stamina + cooldown, scales with level).
 Omni level mirrors highest vanilla XP level, never drops on death;
 max HP +1 heart/5 levels cap +10, strength +0.5%/level cap +25%.
 Mastery XP from abilities/kills/surviving; stat points from
-character XP. Catalyst is a legacy item (was scroll ingredient);
-mastery stored per power id (admin override keeps old mastery).
+character XP. mastery stored per power id (admin override keeps old mastery).
 
 All code/names/assets are original (v3.5.0 removed the only
 third-party asset). Do not copy other mods' code/textures/
@@ -191,8 +190,9 @@ src/main/java/com/omni/
   client/IceCrystalRenderer.java  Translucent crystal/spike model.
   event/
     ModEvents.java             Forge events: attach cap, clone on death,
-                               login/respawn sync, scroll loot/drops
-                               (LivingHurtEvent), kill XP, stamina regen tick.
+                               login/respawn sync, kill XP, stamina regen tick,
+                               double-sneak tracking (Soul Sword /
+                               Wood Build piece cycle).
     OmniLogic.java             Server gameplay rules: grantPower,
                                useSelectedAbility, cycleSlot, spendStat,
                                mastery/char XP, health attribute, sync().
@@ -238,10 +238,10 @@ src/main/java/com/omni/
                                + [+] left, logo/EXP/moves+icons right)
                                and Passives (dark panel, simple list
                                + lines, hover tooltips).
-  item/PowerScrollItem.java    Legacy/admin scroll: right-click learn power (consumed).
-  item/CatalystItem.java       Legacy item (was scroll ingredient).
-  command/OmniCommands.java    /omni help|info|power|mastery|level|awakening|
-                               points|scroll|heal|reset (admin=op2/SP/creative).
+  command/OmniCommands.java    ESSENTIALS ONLY: /omni help|info|power set|
+                               mastery set|level set|heal unlock|admin
+                               (admin=op2/SP/creative; rest = admin GUI
+                               client/AdminScreen + event/AdminLogic).
 src/main/resources/
   assets/omni/lang/en_us.json  Item/key names.
   assets/omni/models/item/     Item models.
@@ -304,7 +304,7 @@ docs/
     weapon/item or be weapon-themed (no hammer/sword moves) unless
     the owner asks. The Main Power comes only from rare
     cause-based Awakening (v2.8.0) - failure MUST stay silent,
-    and scrolls must not return to loot/drops/crafting.
+    and scrolls are deleted - never re-add them.
 14. **Verify before claiming done.** `./gradlew build` must pass.
     For gameplay changes, also run the server smoke test and, if
     possible, `runClient` manual checks (see docs/TESTING.md). Say
@@ -421,3 +421,23 @@ THROWN/STUCK orientation constant from synced spawn
 yaw/pitch YP(-yaw) XP(90+pitch) roll 90+-12 ZP42 diagonal.
 Held item render NONE context + bounds-normalized longest
 side ~1.05 blocks (huge modded models normal scale).
+
+## v3.6.4 notes (protocol 14)
+Wood Build piece change = DOUBLE-SNEAK ONLY (tap-tap 0.6s,
+slot 4 selected, mastery>=60; ModEvents.trackDoubleSneak ->
+WoodBuild.cyclePiece). NO double-tap cast ever (owner
+rejected it): single cast places IMMEDIATELY, no pending/
+delay window. Holding sneak never cycles; sneak+cast
+places; guard now-lastAbilityTick>10 so sneak+cast place
+does not become a cycle. Client held-cast repeat 14 ticks.
+Commands ESSENTIALS ONLY (help/info/power set/mastery set/
+level set/heal unlock/admin); power arg = NEW names only
+(Powers.COMMAND_NAMES / byCommandName; internal ids + old
+names rejected in commands, saves keep ids). Everything
+else = admin GUI: /omni admin [player] -> OpenAdminPacket
+(snapshot of TARGET + online names) -> client/AdminScreen;
+clicks = AdminActionPacket -> event/AdminLogic (re-checks
+op2/SP/creative, clamps, syncs target, refreshes snapshot).
+Scrolls + Catalyst deleted entirely (registry/items/
+models/textures/lang/recipe/command); old items vanish on
+world load. README install jar = current version.

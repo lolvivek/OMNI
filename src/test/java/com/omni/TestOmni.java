@@ -1061,7 +1061,7 @@ public class TestOmni {
                 "root lifesteal 50% of drain, PvP scaled");
         check(com.omni.power.impl.WoodPower.ROOT_LIFESTEAL_CAP == 8f,
                 "root lifesteal capped 8 HP per cast");
-        // Wood Build pieces (permanent, double-tap cycle)
+        // Wood Build pieces (permanent, double-sneak cycle)
         check(com.omni.power.WoodBuild.NAMES.length == 10
                 && com.omni.power.WoodBuild.NAMES[0].equals("Block")
                 && com.omni.power.WoodBuild.costOf(0) == 1f,
@@ -1234,9 +1234,8 @@ public class TestOmni {
         check(com.omni.power.WoodBuild.NAMES.length == 10
                 && com.omni.power.WoodBuild.cycle(9) == 0
                 && com.omni.power.WoodBuild.costOf(4) == 12f
-                && com.omni.power.WoodBuild.costOf(8) == 2f
-                && com.omni.power.WoodBuild.DOUBLE_TAP_TICKS == 7,
-                "wood build 10 pieces, cycle wraps, costs by size, double-tap 0.35s");
+                && com.omni.power.WoodBuild.costOf(8) == 2f,
+                "wood build 10 pieces, cycle wraps, costs by size (double-sneak only, cast places instantly)");
         check(com.omni.power.WoodBuild.costOf(1) == 4f
                 && com.omni.power.WoodBuild.costOf(9) == 5f
                 && com.omni.power.WoodBuild.NAMES[4].equals("Roof")
@@ -1254,7 +1253,7 @@ public class TestOmni {
         check(Powers.byId("pyreheart").id().equals("emberheart")
                 && Powers.byId("emberheart").displayName().equals("PYREHEART")
                 && Powers.byId("tempest").id().equals("stormborn")
-                && Powers.byId("storm").id().equals("stormborn")
+                && Powers.byId("storm") == null
                 && Powers.byId("umbra").displayName().equals("UMBRA")
                 && Powers.byId("titanfist").id().equals("stonefist")
                 && Powers.byId("warden").displayName().equals("THE WARDEN")
@@ -1262,7 +1261,7 @@ public class TestOmni {
                 && Powers.byId("heartwood").id().equals("wood")
                 && Powers.byId("wood").displayName().equals("HEARTWOOD")
                 && Powers.byId("soulforge").id().equals("spectral"),
-                "power rename display + old/new aliases, ids unchanged");
+                "power rename display + new names only, ids unchanged (old alias storm gone)");
         check(Math.abs(com.omni.capability.OmniData
                         .healRatePerSecond(0, 0, 1f) - 1.2f) < 0.01f
                 && Math.abs(com.omni.capability.OmniData
@@ -1299,6 +1298,48 @@ public class TestOmni {
         check(!com.omni.power.Powers.byId("stormborn").abilities()
                         .get(3).violent(),
                 "Thunder Dash usable in Normal mode (violent=false, HUD unlocked)");
+        // v3.6.4: command power names = NEW names only.
+        String[] cmdNames = {"pyreheart", "tempest", "umbra",
+                "titanfist", "warden", "winterfall", "heartwood",
+                "soulforge"};
+        boolean cmdOk = Powers.COMMAND_NAMES.size() == 8;
+        for (String n : cmdNames)
+            cmdOk &= Powers.byCommandName(n) != null;
+        check(cmdOk, "v3.6.4 all 8 new command names resolve");
+        check(Powers.byCommandName("heartwood").id().equals("wood")
+                        && Powers.byCommandName("pyreheart").id()
+                                .equals("emberheart")
+                        && Powers.byCommandName("soulforge").id()
+                                .equals("spectral"),
+                "v3.6.4 command names map to stable internal ids");
+        String[] oldNames = {"emberheart", "stormborn", "storm",
+                "voidwalker", "void", "stonefist", "stone", "frost",
+                "wood", "spectral", "ember", "thewarden"};
+        boolean oldRejected = true;
+        for (String n : oldNames)
+            oldRejected &= Powers.byCommandName(n) == null;
+        check(oldRejected,
+                "v3.6.4 old names/internal ids rejected in commands");
+        check(Powers.byId("wood") != null
+                        && Powers.byId("emberheart") != null,
+                "v3.6.4 internal id lookup kept for saved data");
+        // v3.6.4 Wood Build: double-sneak cycles all 10 pieces.
+        int piece = 0;
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (int i = 0; i < 10; i++) {
+            seen.add(piece);
+            piece = com.omni.power.WoodBuild.cycle(piece);
+        }
+        check(seen.size() == 10 && piece == 0
+                        && com.omni.power.WoodBuild.NAMES.length == 10,
+                "v3.6.4 Wood Build cycle visits all 10 pieces, wraps");
+        check(com.omni.power.DoubleSneak.isDouble(100, 112,
+                        com.omni.power.DoubleSneak.SWORD_WINDOW_TICKS)
+                        && !com.omni.power.DoubleSneak.isDouble(100, 113,
+                        com.omni.power.DoubleSneak.SWORD_WINDOW_TICKS)
+                        && !com.omni.power.DoubleSneak.isDouble(-1, 100,
+                        com.omni.power.DoubleSneak.SWORD_WINDOW_TICKS),
+                "v3.6.4 double-sneak window 0.6s (12 ticks)");
         System.out.println("ALL TESTS PASSED");
     }
 }

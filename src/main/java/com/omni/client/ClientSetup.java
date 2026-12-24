@@ -224,7 +224,9 @@ public class ClientSetup {
         // Cast is EDGE-triggered (v3.3.0 bug fix): one press =
         // one cast; holding never recasts (key-repeat clicks
         // drained + ignored). Only whitelist: Wood Build
-        // repeat-building while held, every 0.35s.
+        // repeat-building while held, every 14 ticks
+        // (placement is immediate since v3.6.4; piece change
+        // is double-sneak only, never cast).
         while (USE_ABILITY.consumeClick()) { /* drain repeats */ }
         boolean castDown = USE_ABILITY.isDown();
         var cdata = ClientData.DATA;
@@ -256,7 +258,7 @@ public class ClientSetup {
                     new com.omni.network.CastReleasePacket());
             whipHolding = false;
         } else if (castDown && buildRepeat
-                && clientTickCount - lastBuildRepeatTick >= 7) {
+                && clientTickCount - lastBuildRepeatTick >= 14) {
             ModNetwork.CHANNEL.sendToServer(new UseAbilityPacket());
             lastBuildRepeatTick = clientTickCount;
         }
@@ -581,7 +583,7 @@ public class ClientSetup {
                 String name = ability.name() + (unlocked
                         ? " [" + keyName(USE_ABILITY) + "] \u00b7 " + (int) cost
                         : " \u00b7 M" + ability.unlockMastery());
-                // Wood Build: current piece + double-tap hint.
+                // Wood Build: current piece + double-sneak hint.
                 if (power.id().equals("wood") && i == 3 && unlocked) {
                     int piece = Math.floorMod(data.buildPiece,
                             com.omni.power.WoodBuild.NAMES.length);
@@ -589,8 +591,7 @@ public class ClientSetup {
                             + com.omni.power.WoodBuild.NAMES[piece]
                             + " [" + keyName(USE_ABILITY) + "] \u00b7 "
                             + (int) com.omni.power.WoodBuild.costOf(piece)
-                            + " \u00b7 double-tap "
-                            + keyName(USE_ABILITY) + " = change";
+                            + " \u00b7 double-sneak = change";
                 }
                 // Meteor Call: cooldown timer on the selected slot.
                 if (power.id().equals("emberheart") && i == 2 && unlocked) {

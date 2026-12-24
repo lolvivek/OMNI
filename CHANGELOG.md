@@ -1,5 +1,44 @@
 # Changelog
 
+## 3.6.4
+
+- **HEARTWOOD Wood Build structure change fixed**: piece
+  change is **double-sneak ONLY** (tap-tap within 0.6s
+  while Wood Build is selected; holding sneak never
+  cycles, sneak+cast still places). Double-tap cast is
+  removed entirely - a single cast now places the piece
+  **immediately**, no delay window. HUD piece name and
+  ghost preview update on cycle. Cycles all 10 pieces:
+  Block/Wall/Ramp/Floor/Roof/Stairs/Door/Window/Pillar/
+  Bridge.
+- **Commands cleaned to essentials only**: `/omni help`,
+  `/omni info [player]`, `/omni power set <player>
+  <power>`, `/omni mastery set <player> <0-100>`,
+  `/omni level set <player> <level>`, `/omni heal unlock
+  <player>`, `/omni admin [player]`. Power names in
+  commands/help/tab-complete are ONLY the new names
+  (pyreheart/tempest/umbra/titanfist/warden/winterfall/
+  heartwood/soulforge) - old names and internal ids are
+  rejected in commands (saved data unchanged). Removed
+  subcommands: power give/remove/list, mastery add,
+  points, awakening, reset, cleanup, slot, meteor,
+  respec, reload and old aliases.
+- **Admin menu GUI** (`/omni admin [player]`, op 2 /
+  singleplayer / creative): target-player selector,
+  8 power buttons + None, mastery/level/stat-point
+  adjusters, respec, heal toggle, force awakening,
+  battle/normal toggle, stamina refill, cooldown clear,
+  duplicate cleanup, reset player (two-click confirm).
+  All actions re-validated server-side.
+- **Scrolls deleted entirely**: Power Scroll items,
+  Catalyst item + recipe, models/textures/lang and the
+  scroll command are gone. Old scrolls/catalyst in
+  existing worlds will disappear on load. Awakening is
+  the only way to gain a Main Power (admin aside).
+- README install/build lines corrected to the current jar.
+- Protocol 14 (admin GUI packets): client AND server
+  must both update to v3.6.4.
+
 ## 3.6.3
 
 - **Thunder OUTGOING fixed** (owner v3.6.2 video; return

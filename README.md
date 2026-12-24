@@ -2,7 +2,7 @@
 
 **Survive near death. Awaken a power. Master it.**
 
-`Minecraft 1.20.1` · `Forge 47.x` · `v3.6.3` · `MIT`
+`Minecraft 1.20.1` · `Forge 47.x` · `v3.6.4` · `MIT`
 
 Omni is a superpower mod with **8 Main Powers**. You don't choose
 yours — when damage drops you to 2 hearts, there is a rare chance
@@ -187,29 +187,38 @@ your actual keys.
 ## Install
 
 1. Install **Forge 1.20.1 (47.x)**.
-2. Download `omni-3.5.0.jar` from
+2. Download `omni-3.6.4.jar` from
    [Releases](https://github.com/lolvivek/OMNI/releases).
 3. Drop it in your `mods/` folder. On a server, **every player
    and the server** need the same version.
 
 ## Commands (admin)
 
-Every admin action takes an optional player name
-(tab-completes). No name = yourself.
+Essential commands only. Everything else (stat points,
+respec, awakening force, reset, cleanup, battle toggle...)
+is in the **admin menu GUI**: `/omni admin [player]`.
+Power names are the new names only: `pyreheart`, `tempest`,
+`umbra`, `titanfist`, `warden`, `winterfall`, `heartwood`,
+`soulforge`. Player name may be omitted = yourself.
 
 ```
-/omni help                     clickable help
-/omni power set Steve frost    set Steve's Main Power
-/omni mastery set Steve 50     set Steve's mastery
-/omni level Steve 30           set Steve's level
-/omni heal unlock Steve        complete Steve's heal quest
-/omni info Steve               show Steve's data
-/omni reset Steve              wipe Steve's data (confirm)
+/omni help                        clickable help
+/omni info [player]               power, mastery, level, heal
+/omni power set Steve heartwood   set Steve's Main Power
+/omni mastery set Steve 50        set Steve's mastery 0-100
+/omni level set Steve 30          set Steve's level
+/omni heal unlock Steve           unlock healing for Steve
+/omni admin [player]              open admin menu GUI
 ```
+
+Admin = op level 2 (or singleplayer / creative). The admin
+menu has a target-player selector and buttons for power,
+mastery, level, stat points, respec, heal, awakening,
+battle mode, stamina, cooldowns, cleanup and reset.
 
 ## For developers
 
-Build with JDK 17: `./gradlew build` → `build/libs/omni-3.5.0.jar`.
+Build with JDK 17: `./gradlew build` → `build/libs/omni-3.6.4.jar`.
 
 - [AGENTS.md](AGENTS.md) — read this first (AI assistants too)
 - [docs/POWER_TEMPLATE.md](docs/POWER_TEMPLATE.md) — add your
@@ -219,7 +228,19 @@ Build with JDK 17: `./gradlew build` → `build/libs/omni-3.5.0.jar`.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — what's planned
 - [CHANGELOG.md](CHANGELOG.md) — version history
 
-## v3.5.0 highlights
+## v3.6.4 highlights
+
+- **HEARTWOOD Wood Build**: double-sneak (tap-tap) cycles all
+  10 structure pieces (Block/Wall/Ramp/Floor/Roof/Stairs/Door/
+  Window/Pillar/Bridge), cast places instantly.
+- **Clean commands + admin GUI**: essentials only
+  (`power/mastery/level/heal/info/help`), everything else in
+  `/omni admin [player]`. New power names only in commands.
+- **Scrolls + Catalyst deleted** — Awakening is the way in.
+- **Thunder throw** flies straight head-first, heavy knockback,
+  curved return; Normal-mode Thunder Dash is shorter, no damage.
+
+## Earlier highlights (v3.5.0)
 
 - **Thunder Weapon Throw** (TEMPEST slot 2): throws the item in
   your main hand wrapped in thunder — same stack and
@@ -248,5 +269,3 @@ All code, names and assets are original.
 MIT — see [LICENSE](LICENSE). Use, modify and distribute with
 attribution.
 
-## v3.5.0 (local, not released)
-Thunder Weapon Throw (held item, full destruction, catch anim), SOULFORGE Spear/Chakrams/Hands/Crossbow remake, thin one-hand HEARTWOOD vine, triangle Poison Bloom, Ember Fireball, vanilla hearts, hold-H heal, researched balance (110 stat points, slot budgets), backwards-hands animation fix, Soul Sword double-sneak toggle. See docs/BALANCE.md + CHANGELOG.md.

@@ -324,7 +324,7 @@ public final class ThunderWeapon {
      *  reserved windup OR pending owed, never two. Extra
      *  thunder entities for this owner are discarded WITHOUT
      *  restoring (they are copies). Returns removals count.
-     *  Used on login and by /omni cleanup. */
+     *  Used on login and by admin GUI Cleanup Dupes. */
     public static int dedupe(ServerPlayer player) {
         int removed = 0;
         ThunderWeaponEntity keep = ACTIVE.get(player.getUUID());

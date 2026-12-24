@@ -96,7 +96,7 @@ occupied (no push-out, no suffocation).
 | Wood | Wood Whip | M0 | 15 + drain 3/s grab, 5/s grapple (miss 0) | throw 3 + poison | ~5 | ~7.5 | HOLD grab/carry, release throw; sneak+hold grapple swing; player break-free 2.5s, boss resist |
 | Wood | Root Trap | M15 | 30 on hit, 0 on miss (2s cd) | 2.2 + drain 0.45/0.5s, 50% lifesteal cap 8 | ~6 total | ~11 total | roots pin + drain HP to caster, mob 4.5-5.5s / player 2.5s, boss slow + 35% drain, PvP scaled |
 | Wood | Poison Bloom | M35 | 35 (sneak 3 blooms +25) | 1.25/pulse x6 + poison | ~7.5 total | ~12 total | hanging bell flower, spore drip cloud r4.6, small particles |
-| Wood | Wood Build | M60 | 4/piece | - | - | - | PERMANENT 9 pieces wall/ramp/floor/roof/stairs/door/window/pillar/bridge, double-tap cast cycles, ghost preview, cap 256 config, sneak+attack dismantle half refund, stamina 2-12 by size |
+| Wood | Wood Build | M60 | 4/piece | - | - | - | PERMANENT 10 pieces block/wall/ramp/floor/roof/stairs/door/window/pillar/bridge, cast places instantly, DOUBLE-SNEAK cycles piece, ghost preview, cap 256 config, sneak+attack dismantle half refund, stamina 1-12 by size |
 | Wood | Giant Tree | M85 | 55 | 7.6 total | 12.5 | 15.5 | ult tree grows, roots grab+poison, heal caster/allies 1.5HP/pulse; LOGICAL destruction at trunk/root burst points only; tree decays cleanly |
 | The Warden | Super Punch | M0 | 18 | 6 + knockback | by scale | by scale | melee cone, own punch cd |
 | The Warden | Carry | M15 | 25 | throw 5 | by scale | by scale | grab/carry/throw, player break-free |
@@ -334,7 +334,7 @@ Sculk Dive 14/20; Darkness Roar 28/30; Sonic Boom 120/40.
 Frost Frost Shard 4/10; Ice Dash 15/15; Glacial Prison 14/20;
 Ice Spikes 28/30; Absolute Zero 120/40 centre intact.
 Wood Wood Whip 2/10 one-hand alternating; Root Trap 15/15;
-Poison Bloom 14/20 (sneak = 3 triangle); Wood Build 0.5cd/2-12 stamina permanent cap256;
+Poison Bloom 14/20 (sneak = 3 triangle); Wood Build 0.5cd/1-12 stamina permanent cap256, double-sneak changes piece;
 Giant Tree 120/40. Spectral Spear 4/10 held 12s throw pierce;
 Chakrams 12/15 orbit, shoot 1/1/both, return+catch; Spectral Hands
 12/20 punch/grab/carry/throw/put-down 14s; Spectral Crossbow 16/30

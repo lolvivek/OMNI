@@ -7,7 +7,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 /** One channel, ten packets. Protocol version must match client/server. */
 public final class ModNetwork {
-    private static final String PROTOCOL = "13"; // v3.5.0: Thunder Weapon + Spectral input (both sides must update)
+    private static final String PROTOCOL = "14"; // v3.6.4: admin GUI packets (both sides must update)
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(OmniMod.MODID, "main"),
             () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
@@ -46,5 +46,11 @@ public final class ModNetwork {
         CHANNEL.registerMessage(id++, SpectralInputPacket.class,
                 SpectralInputPacket::encode, SpectralInputPacket::decode,
                 SpectralInputPacket::handle);
+        CHANNEL.registerMessage(id++, OpenAdminPacket.class,
+                OpenAdminPacket::encode, OpenAdminPacket::decode,
+                OpenAdminPacket::handle);
+        CHANNEL.registerMessage(id++, AdminActionPacket.class,
+                AdminActionPacket::encode, AdminActionPacket::decode,
+                AdminActionPacket::handle);
     }
 }

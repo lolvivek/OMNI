@@ -24,13 +24,14 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Wood Build (v3.6.0 permanent structures): DOUBLE-TAP cast
- * (within 0.35s) cycles 9 pieces - Wall, Ramp,
- * Floor, Roof (pyramid), Stairs, Door wall (real opening oak
- * door), Window wall, Pillar, Bridge plank. Single tap
- * places after the 0.35s window (second tap = cycle only,
- * nothing placed, stamina refunded). Sneak+cast places too
- * (sneak is free for variants, no longer cycles). Ghost preview
+ * Wood Build (v3.6.0 permanent structures): DOUBLE-SNEAK
+ * (tap-tap within 0.6s, v3.6.4 - the ONLY way to change
+ * piece; double-tap cast was removed, owner) cycles 10
+ * pieces - Block, Wall, Ramp, Floor, Roof (pyramid),
+ * Stairs, Door wall (real opening oak door), Window wall,
+ * Pillar, Bridge plank. Single cast places IMMEDIATELY,
+ * no delay window. Sneak+cast also places (holding sneak
+ * never cycles - only two short taps do). Ghost preview
  * (WoodBuildPreview) uses the same layout() maths.
  *
  * PERMANENT: no despawn timer, no restore-originals. Real
@@ -62,26 +63,12 @@ public final class WoodBuild {
     public static final int DEFAULT_CAP = 256;
 
     private static final Map<UUID, Long> LAST_BUILD = new HashMap<>();
-    /** Double-tap window: 7 ticks = 0.35s. */
-    public static final int DOUBLE_TAP_TICKS = 7;
-    private record Pending(long deadline, float paid, int piece,
-                           BlockPos feet, Direction facing) {}
-    private static final Map<UUID, Pending> PENDING = new HashMap<>();
 
-    /** Second tap inside the window? (OmniLogic intercepts
-     *  before cast lockout/cooldown so it costs nothing.) */
-    public static boolean hasPending(ServerPlayer player) {
-        Pending pend = PENDING.get(player.getUUID());
-        return pend != null
-                && player.level().getGameTime() <= pend.deadline();
-    }
-
-    /** Second tap: cycle piece ONLY - cancel the pending
-     *  placement, refund its stamina, place nothing. */
-    public static void cycleOnly(ServerPlayer player) {
-        Pending pend = PENDING.remove(player.getUUID());
-        if (pend == null) return;
-        refund(player, pend.paid());
+    /** Cycle to the next piece (DOUBLE-SNEAK only, v3.6.4).
+     *  Changing piece never places and costs no stamina.
+     *  HUD name + ghost preview read the synced buildPiece,
+     *  so both update on the same sync. */
+    public static void cyclePiece(ServerPlayer player) {
         int[] next = {WALL};
         OmniCapability.get(player).ifPresent(d -> {
             d.buildPiece = cycle(d.buildPiece);
@@ -90,7 +77,7 @@ public final class WoodBuild {
         player.displayClientMessage(Component.literal(
                 "Wood Build: " + NAMES[next[0]] + " ("
                 + (int) costOf(next[0]) + " stamina)"
-                + "  tap = place, double-tap = change piece")
+                + "  tap = place, double-sneak = change piece")
                 .withStyle(ChatFormatting.GREEN), true);
         AbilityUtil.sound(player, SoundEvents.WOOD_PLACE, 0.7f, 1.3f);
         OmniLogic.sync(player);
@@ -231,10 +218,9 @@ public final class WoodBuild {
                 + "|" + piece + "|" + facing.getName();
     }
 
-    /** Cast entry (base stamina already paid). First tap
-     *  starts the double-tap window: placement happens after
-     *  0.35s unless a second tap cycles instead (cycleOnly).
-     *  Sneak+cast places normally (no cycle). */
+    /** Cast entry (base stamina already paid): places the
+     *  current piece IMMEDIATELY (v3.6.4 - no double-tap
+     *  delay window; double-sneak changes the piece). */
     public static void cast(ServerPlayer player) {
         if (!(player.level() instanceof ServerLevel level)) return;
         float paid = OmniLogic.lastPaidCost;
@@ -259,22 +245,10 @@ public final class WoodBuild {
                     ? hit.getBlockPos().relative(hit.getDirection())
                     : feet.relative(facing, 2).above(1);
         }
-        BlockPos placeAt = feet;
-        Pending pend = new Pending(
-                level.getGameTime() + DOUBLE_TAP_TICKS,
-                paid, piece, placeAt, facing);
-        PENDING.put(player.getUUID(), pend);
-        Fx.schedule(level, DOUBLE_TAP_TICKS, () -> {
-            // Only place if this exact pending tap survived
-            // (a second tap removes/replaces it = cycle only).
-            if (PENDING.get(player.getUUID()) != pend) return;
-            PENDING.remove(player.getUUID());
-            if (!player.isAlive()) { refund(player, paid); return; }
-            place(player, level, paid, piece, placeAt, facing);
-        });
+        place(player, level, paid, piece, feet, facing);
     }
 
-    /** Place the piece (window expired, single tap). */
+    /** Place the piece now (single cast, no delay). */
     private static void place(ServerPlayer player, ServerLevel level,
                               float paid, int piece, BlockPos feet,
                               Direction facing) {
@@ -412,7 +386,5 @@ public final class WoodBuild {
     /** Logout/death: clear repeat timer only (pieces permanent). */
     public static void forget(ServerPlayer player) {
         LAST_BUILD.remove(player.getUUID());
-        Pending pend = PENDING.remove(player.getUUID());
-        if (pend != null) refund(player, pend.paid());
     }
 }
