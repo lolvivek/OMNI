@@ -56,13 +56,11 @@ New v4 media lives in `docs/images/v4/` — see
 animation, Warden fight, Soulforge/Titanfist, power + ability icon
 sheets, proof sheets).
 
-| Awakening origin | Warden fight |
-|---|---|
-| ![Awakening origin](docs/images/v4/awakening-origin.gif) | ![Warden fight](docs/images/v4/warden-fight.gif) |
+<p align="center"><b>Awakening origin</b><br><img src="docs/images/v4/awakening-origin.gif" alt="Awakening origin" width="720"></p>
 
-| Soulforge / Titanfist |
-|---|
-| ![Soulforge / Titanfist](docs/images/v4/soulforge-titan.gif) |
+<p align="center"><b>Warden fight</b><br><img src="docs/images/v4/warden-fight.gif" alt="Warden fight" width="720"></p>
+
+<p align="center"><b>Soulforge / Titanfist</b><br><img src="docs/images/v4/soulforge-titan.gif" alt="Soulforge / Titanfist" width="720"></p>
 
 ## Credits
 
