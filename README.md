@@ -1,5 +1,3 @@
-<p align="center"><img src="docs/images/logo.png" alt="Omni logo" width="180" /></p>
-
 # Omni
 
 **Survive near death. Awaken a power. Master it.**
@@ -58,21 +56,13 @@ New v4 media lives in `docs/images/v4/` — see
 animation, Warden fight, Soulforge/Titanfist, power + ability icon
 sheets, proof sheets).
 
-| Fireball (PYREHEART) | Meteor Call (PYREHEART) |
+| Awakening origin | Warden fight |
 |---|---|
-| ![Fireball](docs/images/gif-fireball.gif) | ![Meteor Call](docs/images/gif-meteor-call.gif) |
+| ![Awakening origin](docs/images/v4/awakening-origin.gif) | ![Warden fight](docs/images/v4/warden-fight.gif) |
 
-| Thunder Weapon Throw (TEMPEST) | Void Grasp (UMBRA) |
-|---|---|
-| ![Thunder Weapon Throw](docs/images/gif-thunder-throw.gif) | ![Void Grasp](docs/images/gif-void-grasp.gif) |
-
-| Sonic Boom ult (THE WARDEN) | Absolute Zero ult (WINTERFALL) |
-|---|---|
-| ![Sonic Boom](docs/images/gif-sonic-boom.gif) | ![Absolute Zero](docs/images/gif-absolute-zero.gif) |
-
-| Spectral Hammer ult (SOULFORGE) | Chakrams (SOULFORGE) |
-|---|---|
-| ![Spectral Hammer](docs/images/gif-spectral-hammer.gif) | ![Chakrams](docs/images/gif-chakrams.gif) |
+| Soulforge / Titanfist |
+|---|
+| ![Soulforge / Titanfist](docs/images/v4/soulforge-titan.gif) |
 
 ## Credits
 
