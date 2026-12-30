@@ -56,11 +56,24 @@ New v4 media lives in `docs/images/v4/` — see
 animation, Warden fight, Soulforge/Titanfist, power + ability icon
 sheets, proof sheets).
 
+### A few moves
+
+Every power comes with 5 moves, a passive and an ultimate — all unlocked the moment you awaken. A few highlights from the clips and icon sheets below:
+
+- **Awakening origin** — survive near death, and what nearly killed you decides your Main Power.
+- **THE WARDEN** — transform, see in darkness and loose a sonic boom, here in a fight with a Warden itself.
+- **SOULFORGE** — spectral weapons and a soul sword, cast bare-handed.
+- **TITANFIST** — earth and tanking, throwing real blocks such as a boulder and raising a wall.
+
 <p align="center"><b>Awakening origin</b><br><img src="docs/images/v4/awakening-origin.gif" alt="Awakening origin" width="720"></p>
 
 <p align="center"><b>Warden fight</b><br><img src="docs/images/v4/warden-fight.gif" alt="Warden fight" width="720"></p>
 
 <p align="center"><b>Soulforge / Titanfist</b><br><img src="docs/images/v4/soulforge-titan.gif" alt="Soulforge / Titanfist" width="720"></p>
+
+<p align="center"><b>Power icons</b><br><img src="docs/images/v4/power-icons.png" alt="Power icons" width="720"></p>
+
+<p align="center"><b>Ability icons — 60 moves, labelled by move</b><br><img src="docs/images/v4/ability-icons.png" alt="Ability icons" width="720"></p>
 
 ## Credits
 
