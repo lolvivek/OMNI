@@ -56,6 +56,16 @@
   close targets (nearby cap vs 56 range) - attacks
   passed through a villager in front with no damage.
   Whole segment scanned now; villagers are valid
+
+- ARCHEART suit sharing REMOVED: every suit belongs
+  to the user who built it (creator UUID). Nobody
+  else - even another ARCHEART user - can enter,
+  wear it. Server-side enforced on every path; a
+  suit locked under the old sharing rule auto-
+  unlocks for a non-owner. Legacy unowned suits are
+  claimed once by their owner on enter/possess.
+- K menu: action buttons + ? icon no longer overlap
+  the Origin page; tooltip wrapped + clamped inside
   orbit/auto-slash targets.
 
 
