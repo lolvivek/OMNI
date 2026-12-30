@@ -71,9 +71,9 @@ Every power comes with 5 moves, a passive and an ultimate — all unlocked the m
 
 <p align="center"><b>Soulforge / Titanfist</b><br><img src="docs/images/v4/soulforge-titan.gif" alt="Soulforge / Titanfist" width="720"></p>
 
-<p align="center"><b>Power icons</b><br><img src="docs/images/v4/power-icons.png" alt="Power icons" width="720"></p>
+<p align="center"><b>Power icons</b><br><img src="docs/images/v4/omni-v400dev54-icon-sheet.png" alt="Power icons" width="720"></p>
 
-<p align="center"><b>Ability icons — 60 moves, labelled by move</b><br><img src="docs/images/v4/ability-icons.png" alt="Ability icons" width="720"></p>
+<p align="center"><b>Ability icons — 60 moves, labelled by move</b><br><img src="docs/images/v4/omni-v400dev54-ability-icon-sheet.png" alt="Ability icons" width="720"></p>
 
 ## Credits
 
