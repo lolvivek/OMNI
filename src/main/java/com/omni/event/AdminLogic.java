@@ -22,7 +22,7 @@ import java.util.UUID;
  * toggle. Disabled = new players cannot awaken into that
  * power; existing holders keep using it, and admin
  * /omni power set still equips it. Everything else that
- * was in the v3.6.4 menu (mastery/level/points/respec/
+ * was in the v3.6.4 menu (tier/level/points/respec/
  * heal/reset/battle/stamina/clear/cleanup/target/force
  * awakening) is removed - force awakening is a command:
  * /omni awakening force <player> [power].
@@ -36,12 +36,13 @@ public final class AdminLogic {
     public static final int TOGGLE_POWER = 0;     // text = new name
     public static final int TOGGLE_COOLDOWNS = 1;
 
-    /** Same rule as admin commands: op 2, or singleplayer,
-     *  or creative (so cheats-off SP can still test). */
+    /** Admin = op 2, or singleplayer/integrated server.
+     *  Creative alone is NOT admin on a dedicated server
+     *  (dev34 audit: builders given creative could
+     *  re-power anyone / disable powers). */
     public static boolean canAdmin(ServerPlayer player) {
         return player.hasPermissions(2)
-                || !player.server.isDedicatedServer()
-                || player.isCreative();
+                || !player.server.isDedicatedServer();
     }
 
     /** Online players, tracked on login/logout (ModEvents)
@@ -114,6 +115,7 @@ public final class AdminLogic {
                             d.grabCooldownEnd = 0;
                             d.punchCooldownEnd = 0;
                             d.boomCooldownEnd = 0;
+                            d.suitAbilityCooldownEnd.clear();
                         });
                         OmniLogic.sync(t);
                     }

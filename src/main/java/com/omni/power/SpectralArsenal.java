@@ -26,11 +26,11 @@ import java.util.UUID;
  *
  * SOUL SWORD passive: NOT permanent. It summons automatically
  * when you ENTER Battle mode, or a hostile comes near while
- * in Battle. Duration 20s -> 40s by mastery, then it
+ * in Battle. Duration 20s -> 40s by tier, then it
  * dissipates into a violet diamond sigil and cools down
- * 30s -> 18s by mastery. Only WHILE ACTIVE (and in Battle)
+ * 30s -> 18s by tier. Only WHILE ACTIVE (and in Battle)
  * it auto-slashes the nearest hostile (2.5s cooldown) and
- * can deflect projectiles (chance by mastery, 4s cooldown).
+ * can deflect projectiles (chance by tier, 4s cooldown).
  * Leaving Battle / death / logout ends it early and starts
  * the cooldown (no toggle-refresh exploit). HUD + K screen
  * show the live timer/cooldown (synced via OmniData).
@@ -51,6 +51,77 @@ public final class SpectralArsenal {
     public static final int CHAKRAM_TICKS = 240;     // 12s orbit, shootable
     public static final int SPEAR_TICKS = 240;       // held spear 12s
     public static final int HANDS_TICKS = 280;       // spectral hands 14s
+    // dev37 owner correction: Spectral Hands are BIG
+    // floating constructs above both sides of the player,
+    // not forearm attachments. Geo hand is ~2.0 blocks tall
+    // incl. forearm wisp at scale 1, so 0.84 reads ~1.70
+    // blocks; palm centres sit 1.08 blocks to each side,
+    // 1.28 forward and 1.90 high (above the shoulders,
+    // fingers over the head, wrist wisps clear of the arms,
+    // whole hands visible in first person without covering
+    // the crosshair). Index 0 is the owner's RIGHT side and
+    // index 1 the LEFT (right vector = forward x up in
+    // Minecraft yaw space); spawn size sign selects the
+    // matching anatomical geo (positive right, negative
+    // left) so thumbs stay medial in every view.
+    public static final float HAND_SCALE = 0.84f;
+    public static final double HAND_SIDE = 1.08;
+    public static final double HAND_FORWARD = 1.28;
+    public static final double HAND_HEIGHT = 1.90;
+    public static final float SWORD_SCALE = 0.68f;
+    public static final double SWORD_SIDE = -0.82;
+    public static final float SPEAR_SCALE = 0.50f;
+    public static final float CHAKRAM_SCALE = 0.82f;
+    public static final double CHAKRAM_RADIUS = 1.28;
+    public static final float GAUNTLET_SCALE = 0.62f;
+    public static final float CROSSBOW_SCALE = 0.60f;
+    public static final int HAND_PUNCH_TICKS = 9;    // slam clip 0.45s
+    public static final int HAND_GRAB_TICKS = 10;    // grab clip 0.5s
+    public static final int HAND_SUMMON_TICKS = 12;  // summon clip 0.6s
+    public static final int HAND_RELEASE_TICKS = 8;  // release clip 0.4s
+    // dev44 long-range throws (owner): carried entity /
+    // block / chunk launch speeds, was 1.8 / 1.6 / 1.7.
+    public static final double HAND_THROW_ENTITY = 2.7;
+    public static final double HAND_THROW_BLOCK = 2.5;
+    public static final double HAND_THROW_CHUNK = 2.6;
+    public static final double SPEAR_RANGE = 56;
+    public static final double CHAKRAM_RANGE = 56;
+
+    /** Palm aim pitch (dev44): palms face exactly where
+     *  the player looks, clamped off vertical. Pure. */
+    public static float handAimPitch(float lookPitch) {
+        return Math.max(-80f, Math.min(80f, lookPitch));
+    }
+
+    /** Eased follow step: move k of the remaining gap.
+     *  k in (0,1) never overshoots. Pure, unit-tested. */
+    public static double handEase(double cur, double target,
+                                  double k) {
+        return cur + (target - cur)
+                * Math.max(0.0, Math.min(1.0, k));
+    }
+
+    /** Eased angle step across the +-180 wrap. Pure. */
+    public static float handAngleEase(float cur, float target,
+                                      float k) {
+        float diff = (target - cur) % 360f;
+        if (diff > 180f) diff -= 360f;
+        if (diff < -180f) diff += 360f;
+        return cur + diff * Math.max(0f, Math.min(1f, k));
+    }
+
+    /** Hand pose phase by move state. Priority: the acting
+     *  fist/grab wins, then cupped hold, summon, idle. Pure. */
+    public static int handPoseFor(boolean punching,
+            boolean grabbing, boolean carrying,
+            boolean summoning, boolean releasing) {
+        if (punching) return SpectralModelEntity.POSE_SLAM;
+        if (grabbing) return SpectralModelEntity.POSE_GRAB;
+        if (carrying) return SpectralModelEntity.POSE_HOLD;
+        if (releasing) return SpectralModelEntity.POSE_RELEASE;
+        if (summoning) return SpectralModelEntity.POSE_SUMMON;
+        return SpectralModelEntity.POSE_IDLE;
+    }
     public static final int CROSSBOW_TICKS = 400;    // held crossbow 20s
     public static final int CROSSBOW_BOLTS = 5;      // shots per summon
     public static final int CROSSBOW_DRAW_TICKS = 20; // full charge 1s
@@ -66,8 +137,8 @@ public final class SpectralArsenal {
     public static final int GUARD_TICKS = 70;        // 3.5s guard
 
     /** Deflect chance: 50% at M0 -> 80% at M100. Pure. */
-    public static double deflectChance(int mastery) {
-        return 0.50 + Math.max(0, Math.min(100, mastery)) * 0.003;
+    public static double deflectChance(int tier) {
+        return 0.50 + Math.max(0, Math.min(100, tier)) * 0.003;
     }
 
     /** Soul sword slash damage before PvP scale. Pure. */
@@ -76,17 +147,17 @@ public final class SpectralArsenal {
     }
 
     /** Soul Sword active duration: 20s M0 -> 40s M100. Pure. */
-    public static int swordDurationTicks(int mastery) {
-        return (int) Math.round((20.0 + clampMastery(mastery) * 0.2) * 20);
+    public static int swordDurationTicks(int tier) {
+        return (int) Math.round((20.0 + clampTier(tier) * 0.2) * 20);
     }
 
     /** Soul Sword cooldown after dissipate: 30s -> 18s. Pure. */
-    public static int swordCooldownTicks(int mastery) {
-        return (int) Math.round((30.0 - clampMastery(mastery) * 0.12) * 20);
+    public static int swordCooldownTicks(int tier) {
+        return (int) Math.round((30.0 - clampTier(tier) * 0.12) * 20);
     }
 
-    private static int clampMastery(int mastery) {
-        return Math.max(0, Math.min(100, mastery));
+    private static int clampTier(int tier) {
+        return Math.max(0, Math.min(100, tier));
     }
 
     /** Chakram contact damage before PvP scale. Pure. */
@@ -116,6 +187,7 @@ public final class SpectralArsenal {
         int crossbowAmmo;
         float crossbowScale = 1f;
         long drawStart = -1;
+        long lastPunchTick = -1000; // dev58 punch floor
         // v3.5.0 held spear / spectral hands
         SpectralModelEntity spear;
         long spearUntil;
@@ -125,6 +197,14 @@ public final class SpectralArsenal {
         float handsScale = 1f;
         int punchSide;
         long punchUntil;
+        // dev12 hand phases + eased follow (server-side, so
+        // every viewer sees the same smooth motion).
+        long handsSummonUntil;
+        long grabUntil;
+        long releaseUntil;
+        final Vec3[] handPos = new Vec3[2];
+        final float[] handYaw = new float[2];
+        final float[] handPitch = new float[2];
         LivingEntity carried;
         net.minecraft.world.entity.item.FallingBlockEntity carriedBlock;
         net.minecraft.world.level.block.state.BlockState carriedState;
@@ -165,7 +245,7 @@ public final class SpectralArsenal {
                     && player.level() instanceof ServerLevel level) {
                 data.spectralSwordCooldownEnd = level.getGameTime()
                         + swordCooldownTicks(
-                                data.masteryLevel("spectral"));
+                                OmniData.FULL_TIER);
             }
             data.spectralSwordSeconds = 0;
         });
@@ -186,8 +266,10 @@ public final class SpectralArsenal {
             st.carried.setNoGravity(false);
             st.carried.fallDistance = 0;
             if (throwIt) {
-                st.carried.setDeltaMovement(look.x * 1.8,
-                        Math.max(0.4, look.y * 1.8 + 0.45), look.z * 1.8);
+                st.carried.setDeltaMovement(
+                        look.x * HAND_THROW_ENTITY,
+                        Math.max(0.55, look.y * HAND_THROW_ENTITY + 0.5),
+                        look.z * HAND_THROW_ENTITY);
 AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
             } else {
                 st.carried.setDeltaMovement(0, -0.08, 0);
@@ -204,8 +286,10 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                 st.carriedBlock.setNoGravity(false);
                 st.carriedBlock.dropItem = false;
                 st.carriedBlock.setHurtsEntities(2.0f, 40);
-                st.carriedBlock.setDeltaMovement(look.x * 1.6,
-                        Math.max(0.35, look.y * 1.6 + 0.4), look.z * 1.6);
+                st.carriedBlock.setDeltaMovement(
+                        look.x * HAND_THROW_BLOCK,
+                        Math.max(0.5, look.y * HAND_THROW_BLOCK + 0.45),
+                        look.z * HAND_THROW_BLOCK);
                 st.carriedBlock.hurtMarked = true;
             } else {
                 putDownBlock(player, st);
@@ -234,8 +318,9 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
             e.dropItem = false;
             e.disableDrop();
             e.setHurtsEntities(2.0f, 40);
-            e.setDeltaMovement(look.x * 1.7,
-                    Math.max(0.35, look.y * 1.7 + 0.4), look.z * 1.7);
+            e.setDeltaMovement(look.x * HAND_THROW_CHUNK,
+                    Math.max(0.5, look.y * HAND_THROW_CHUNK + 0.45),
+                    look.z * HAND_THROW_CHUNK);
             e.hurtMarked = true;
             e.time = 1;
         }
@@ -274,6 +359,10 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                     }
                 }
             }
+            // Thrown chunk dents soft/stone surface where it
+            // lands (dev12, gated + repair-tracked).
+            UltDestruction.crackSurface(level, at, 2.0, 16,
+                    1.6f, 0, LILAC);
             Fx.burst(level, Fx.dust(LILAC, 1.8f), at.add(0, 0.6, 0),
                     26, 1.6, 0.16);
             Fx.shakeNearby(level, at, 14, 1.3f, 4f, 10);
@@ -362,7 +451,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         st.spearUntil = level.getGameTime() + SPEAR_TICKS;
         st.spear = SpectralModelEntity.spawn(level,
                 SpectralModelEntity.SPEAR, player.getEyePosition(),
-                0.92f, player.getYRot(), player.getXRot(), -1);
+                SPEAR_SCALE, player.getYRot(), player.getXRot(), -1);
         sigil(level, player.position().add(0, 1.5, 0));
         dust(level, player.position().add(0, 1.3, 0), 14);
         level.playSound(null, player.blockPosition(),
@@ -373,7 +462,8 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                 true);
     }
 
-    /** Slot 3: summon two big spectral hands. */
+    /** Slot 3: summon two spectral hands (dev12 geo remake:
+     *  articulated fingers, pose clips, eased follow). */
     public static void summonHands(ServerPlayer player, float scale) {
         if (!(player.level() instanceof ServerLevel level)) return;
         State st = state(player);
@@ -387,16 +477,33 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                 });
         st.strength = strPts[0];
         st.handsScale = scale * str[0];
-        st.handsUntil = level.getGameTime() + HANDS_TICKS;
+        long now = level.getGameTime();
+        st.handsUntil = now + HANDS_TICKS;
+        st.handsSummonUntil = now + HAND_SUMMON_TICKS;
+        st.grabUntil = 0;
+        st.releaseUntil = 0;
+        Vec3 fwd = forward(player);
+        Vec3 right = new Vec3(-fwd.z, 0, fwd.x);
         while (st.hands.size() < 2) {
             int i = st.hands.size();
-            // Negative size = left-hand mirror in renderer.
-            st.hands.add(SpectralModelEntity.spawn(level,
-                    SpectralModelEntity.HAND, player.position(),
-                    i == 0 ? 1.25f : -1.25f, player.getYRot(), 0, -1));
+            double side = i == 0 ? HAND_SIDE : -HAND_SIDE;
+            // Spawn AT the idle anchor (no fly-in from feet);
+            // eased follow state starts there too.
+            Vec3 at = player.position().add(right.scale(side))
+                    .add(fwd.scale(HAND_FORWARD)).add(0, HAND_HEIGHT, 0);
+            // Negative size = left-hand geo in the model.
+            SpectralModelEntity hand = SpectralModelEntity.spawn(
+                    level, SpectralModelEntity.HAND, at,
+                    i == 0 ? HAND_SCALE : -HAND_SCALE,
+                    player.getYRot(), 0, -1);
+            hand.setPose(SpectralModelEntity.POSE_SUMMON, true);
+            st.hands.add(hand);
+            st.handPos[i] = at;
+            st.handYaw[i] = player.getYRot();
+            st.handPitch[i] = 24f;
         }
         sigil(level, player.position().add(0, 1.6, 0));
-        dust(level, player.position().add(0, 1.4, 0), 18);
+        dust(level, player.position().add(0, 1.4, 0), 10);
         level.playSound(null, player.blockPosition(),
                 SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS,
                 1.0f, 1.1f);
@@ -420,12 +527,23 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         if (!(player.level() instanceof ServerLevel level)) return 0;
         Vec3 eye = player.getEyePosition();
         int hits = 0;
-        for (LivingEntity e : AbilityUtil.nearby(player,
-                eye.add(dir.scale(range / 2)), range / 2 + 2)) {
+        // Dev65 bug: nearby() caps radius at 12, so with
+        // 56-block range the scan centred 28 ahead missed
+        // everything close (villager in front took no
+        // damage). Scan the whole segment AABB instead.
+        net.minecraft.world.phys.AABB box = player
+                .getBoundingBox().expandTowards(dir.scale(range))
+                .inflate(width + 1.0);
+        for (LivingEntity e : level.getEntitiesOfClass(
+                LivingEntity.class, box,
+                e -> e != player && e.isAlive()
+                        && !e.isSpectator())) {
             Vec3 rel = e.getEyePosition().subtract(eye);
             double t = rel.dot(dir);
             if (t < 0.5 || t > range) continue;
-            if (rel.subtract(dir.scale(t)).length() > width) continue;
+            double halfW = e.getBbWidth() / 2.0;
+            if (rel.subtract(dir.scale(t)).length()
+                    > width + halfW) continue;
             AbilityUtil.hurt(player, e, dmg);
             e.push(dir.x * 0.4, 0.10, dir.z * 0.4);
             Fx.burst(level, Fx.dust(VIOLET, 1.3f),
@@ -434,7 +552,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         }
         // Thin bright slash line + lilac dust.
         Fx.line(level, Fx.dust(0xF2ECFF, 1.1f),
-                eye.add(dir.scale(1.0)), eye.add(dir.scale(range)), 0.32);
+                eye.add(dir.scale(1.0)), eye.add(dir.scale(range)), 0.6);
         Fx.line(level, Fx.dust(VIOLET, 1.5f),
                 eye.add(dir.scale(1.0)).add(0, -0.14, 0),
                 eye.add(dir.scale(range * 0.92)).add(0, -0.14, 0), 0.5);
@@ -447,10 +565,10 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle();
         SpectralModelEntity flying = SpectralModelEntity.spawn(level,
-                SpectralModelEntity.SPEAR, eye.add(look.scale(0.9)),
-                1.0f, player.getYRot(), player.getXRot(), 26);
-        flying.setDeltaMovement(look.scale(2.7 * AbilityUtil.dexProjectileMul(player)));
-        slashLine(player, look, 28, 7.0f * st.spearScale, 1.35);
+                SpectralModelEntity.SPEAR, eye.add(look.scale(0.75)),
+                0.58f, player.getYRot(), player.getXRot(), 34);
+        flying.setDeltaMovement(look.scale(3.5 * AbilityUtil.speedProjectileMul(player)));
+        slashLine(player, look, SPEAR_RANGE, 7.0f * st.spearScale, 1.35);
         dust(level, eye.add(look.scale(1.2)), 10);
         level.playSound(null, player.blockPosition(),
                 SoundEvents.TRIDENT_THROW, SoundSource.PLAYERS, 0.95f, 1.35f);
@@ -472,12 +590,12 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         double cos = Math.cos(angleOffset), sin = Math.sin(angleOffset);
         Vec3 dir = new Vec3(look.x * cos - look.z * sin, look.y,
                 look.x * sin + look.z * cos).normalize();
-        c.setPos(player.getEyePosition().x, player.getEyePosition().y,
-                player.getEyePosition().z);
-        c.setDeltaMovement(dir.scale(2.9 * AbilityUtil.dexProjectileMul(player)));
+        Vec3 launch = player.getEyePosition().add(dir.scale(0.8));
+        c.setPos(launch.x, launch.y - 0.25, launch.z);
+        c.setDeltaMovement(dir.scale(3.7 * AbilityUtil.speedProjectileMul(player)));
         c.setYRot(player.getYRot());
         // Dismantle-style instant slash along the flight line.
-        slashLine(player, dir, 27, chakramDamage(st.chakramScale) * 1.15f,
+        slashLine(player, dir, CHAKRAM_RANGE, chakramDamage(st.chakramScale) * 1.15f,
                 1.15);
         dust(level, player.getEyePosition().add(dir), 8);
         level.playSound(null, player.blockPosition(),
@@ -490,13 +608,13 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                         CastType.THROW, "Chakram Throw"));
         // Chakram returns: curve back to hand, catch pose,
         // then dusts away (damage was once, on the slash).
-        Fx.schedule(level, 13, () -> {
+        Fx.schedule(level, 17, () -> {
             if (c.isRemoved() || !player.isAlive()) return;
             Vec3 toHand = player.getEyePosition()
                     .add(0, -0.3, 0).subtract(c.position());
-            c.setDeltaMovement(toHand.normalize().scale(2.2));
+            c.setDeltaMovement(toHand.normalize().scale(3.0));
         });
-        Fx.schedule(level, 24, () -> {
+        Fx.schedule(level, 34, () -> {
             if (c.isRemoved()) return;
             dust(level, c.position(), 6);
             c.discard();
@@ -515,7 +633,11 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         if (!(player.level() instanceof ServerLevel level)
                 || st.hands.isEmpty()) return;
         st.punchSide = 1 - st.punchSide;
-        st.punchUntil = level.getGameTime() + 7;
+        st.punchUntil = level.getGameTime() + HAND_PUNCH_TICKS;
+        if (st.punchSide < st.hands.size()) {
+            st.hands.get(st.punchSide).setPose(
+                    SpectralModelEntity.POSE_SLAM, true);
+        }
         // Fist breaks blocks: 3x3 tunnel face (5x5 at high
         // Strength), everything except bedrock/unbreakable,
         // container contents drop, debris. Stamina per punch
@@ -528,7 +650,12 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                 net.minecraft.world.level.ClipContext.Fluid.NONE,
                 player));
         if (hit.getType()
-                == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+                == net.minecraft.world.phys.HitResult.Type.BLOCK
+                // dev12 gate: owner full destruction (config +
+                // spawn protection; mobGriefing exception like
+                // Thunder Weapon - docs/DESTRUCTION.md).
+                && UltDestruction.fullDestructionAllowed(level,
+                        hit.getBlockPos().getCenter())) {
             float cost = half == 2 ? 10f : 6f;
             boolean[] paid = {false};
             OmniCapability.get(player).ifPresent(d -> {
@@ -554,6 +681,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                         };
                         var state = level.getBlockState(pos);
                         if (state.isAir()
+                                || !UltDestruction.allowedAt(level, pos)
                                 || state.getDestroySpeed(level, pos) < 0
                                 || state.is(net.minecraft.world.level
                                         .block.Blocks.BEDROCK)
@@ -567,15 +695,10 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                             net.minecraft.world.Containers.dropContents(
                                     level, pos, container);
                         }
-                        level.sendParticles(
-                                new net.minecraft.core.particles
-                                        .BlockParticleOption(
-                                        net.minecraft.core.particles
-                                                .ParticleTypes.BLOCK,
-                                        state),
-                                pos.getX() + 0.5, pos.getY() + 0.5,
-                                pos.getZ() + 0.5, 8, 0.4, 0.4, 0.4,
-                                0.16);
+                        com.omni.power.Fx.burst(level, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5), 8, 0.4, 0.16);
+                        // TITANFIST repair record (containers
+                        // excluded by the block-entity rule).
+                        GroundRepair.record(level, pos, state);
                         level.removeBlock(pos, false);
                         broken++;
                     }
@@ -599,9 +722,9 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
             e.push(dir.x * kb, 0.38 * kb, dir.z * kb);
             e.hurtMarked = true;
             Fx.burst(level, Fx.dust(LILAC, 1.6f),
-                    e.position().add(0, 1.1, 0), 9, 0.55, 0.11);
+                    e.position().add(0, 1.1, 0), 6, 0.55, 0.11);
         }
-        dust(level, centre, 12);
+        dust(level, centre, 8);
         Fx.expandingRing(level, Fx.dust(VIOLET, 1.6f),
                 centre.add(0, -0.6, 0), 0.5, 3.2, 8, 1);
         level.playSound(null, player.blockPosition(),
@@ -616,22 +739,29 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                 || st.hands.isEmpty()
                 || st.carried != null || st.carriedBlock != null
                 || carryingChunk(st)) return;
-        LivingEntity target = AbilityUtil.targetEntity(player, 14);
+        // Reach-and-clench clip plays on the attempt; success
+        // blends into the cupped hold, a miss back to idle.
+        st.grabUntil = level.getGameTime() + HAND_GRAB_TICKS;
+        st.hands.forEach(h -> h.setPose(
+                SpectralModelEntity.POSE_GRAB, true));
+        LivingEntity target = AbilityUtil.targetEntity(player, 22);
         if (target != null && target.isAlive()
                 && target.getBbWidth() <= 2.2f
                 && target.getMaxHealth() <= 150f) {
             st.carried = target;
             target.setNoGravity(true);
-            dust(level, target.position().add(0, 1.2, 0), 12);
+            dust(level, target.position().add(0, 1.2, 0), 8);
             player.displayClientMessage(net.minecraft.network.chat
                     .Component.literal("◆ Grabbed - release right-click to throw, sneak+right-click to put down"),
                     true);
             return;
         }
-        var pos = AbilityUtil.targetBlock(player, 12);
+        var pos = AbilityUtil.targetBlock(player, 20);
         var centreState = level.getBlockState(pos);
         if (centreState.isAir()
-                || centreState.getDestroySpeed(level, pos) < 0) return;
+                || centreState.getDestroySpeed(level, pos) < 0
+                || !UltDestruction.fullDestructionAllowed(level,
+                        pos.getCenter())) return;
         // Grab a 3x3x3 CHUNK (Strength raises block cap):
         // blocks removed (no dupe), floating visual chunk
         // preserving each block type. Block-entity blocks
@@ -649,12 +779,16 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
             if (st.chunkStates.size() >= cap) break;
             var state = level.getBlockState(p);
             if (state.isAir()
+                    || !UltDestruction.allowedAt(level, p)
                     || state.getDestroySpeed(level, p) < 0
                     || state.is(net.minecraft.world.level.block
                             .Blocks.BEDROCK)
                     || level.getBlockEntity(p) != null) continue;
             st.chunkStates.add(state);
             st.chunkOffsets.add(p.subtract(pos));
+            // NOT recorded for TITANFIST ground repair: the
+            // chunk is carried and can be placed back -
+            // recording it too could duplicate it.
             level.removeBlock(p, false);
             var visual = net.minecraft.world.entity.item
                     .FallingBlockEntity.fall(level, p, state);
@@ -666,9 +800,9 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
             st.chunkVisuals.add(visual);
         }
         if (!st.chunkStates.isEmpty()) {
-            dust(level, pos.getCenter(), 18);
+            dust(level, pos.getCenter(), 10);
             Fx.burst(level, Fx.dust(LILAC, 1.6f), pos.getCenter(),
-                    16, 1.2, 0.1);
+                    8, 1.2, 0.1);
             level.playSound(null, pos, SoundEvents.STONE_BREAK,
                     SoundSource.PLAYERS, 1.0f, 0.8f);
             player.displayClientMessage(net.minecraft.network.chat
@@ -677,6 +811,26 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                             + " blocks) - release to throw, sneak+right-click to place back"),
                     true);
         }
+    }
+
+    /** Open-palm flick after a throw/put-down. */
+    private static void markHandRelease(ServerPlayer player,
+                                        State st) {
+        if (!(player.level() instanceof ServerLevel level)) return;
+        st.releaseUntil = level.getGameTime()
+                + HAND_RELEASE_TICKS;
+        st.hands.forEach(h -> h.setPose(
+                SpectralModelEntity.POSE_RELEASE, true));
+    }
+
+    /** dev58: spear/hands/chakrams/crossbow out - vanilla
+     *  attack/use must not double with the packet input. */
+    public static boolean hasActiveWeapon(ServerPlayer player) {
+        State st = STATES.get(player.getUUID());
+        return st != null && (st.spear != null
+                || !st.hands.isEmpty()
+                || !st.chakrams.isEmpty()
+                || st.crossbow != null);
     }
 
     /** Client input actions (SpectralInputPacket). */
@@ -689,12 +843,20 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         switch (action) {
             case 0 -> { // attack
                 if (st.spear != null) throwSpear(player, st);
-                else if (!st.hands.isEmpty()) punchHands(player, st);
+                else if (!st.hands.isEmpty()) {
+                    // dev58: packet spam = free DPS/tunnel.
+                    long nowP = player.level().getGameTime();
+                    if (nowP - st.lastPunchTick >= 7) {
+                        st.lastPunchTick = nowP;
+                        punchHands(player, st);
+                    }
+                }
             }
             case 1 -> { // use press
                 if (st.spear != null) throwSpear(player, st);
                 else if (st.crossbow != null) {
-                    if (player.level() instanceof ServerLevel level) {
+                    if (player.level() instanceof ServerLevel level
+                            && st.drawStart < 0) {
                         st.drawStart = level.getGameTime();
                         level.playSound(null, player.blockPosition(),
                                 SoundEvents.CROSSBOW_LOADING_START,
@@ -714,6 +876,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                                     || st.carriedBlock != null
                                     || carryingChunk(st))) {
                         releaseCarried(player, st, false);
+                        markHandRelease(player, st);
                     } else {
                         grabWithHands(player, st);
                     }
@@ -727,8 +890,9 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                                 || carryingChunk(st))
                         && !player.isShiftKeyDown()) {
                     releaseCarried(player, st, true);
+                    markHandRelease(player, st);
                     if (player.level() instanceof ServerLevel level) {
-                        dust(level, player.position().add(0, 1.5, 0), 10);
+                        dust(level, player.position().add(0, 1.5, 0), 6);
                     }
                 }
             }
@@ -762,7 +926,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         while (st.chakrams.size() < 2) {
             st.chakrams.add(SpectralModelEntity.spawn(level,
                     SpectralModelEntity.CHAKRAM, player.position(),
-                    1.0f, player.getYRot(), 0, -1));
+                    CHAKRAM_SCALE, player.getYRot(), 0, -1));
         }
     }
 
@@ -774,7 +938,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         while (st.gauntlets.size() < 2) {
             st.gauntlets.add(SpectralModelEntity.spawn(level,
                     SpectralModelEntity.GAUNTLET, player.position(),
-                    0.75f, player.getYRot(), 0, -1));
+                    GAUNTLET_SCALE, player.getYRot(), 0, -1));
         }
     }
 
@@ -786,7 +950,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         if (st.crossbow == null || st.crossbow.isRemoved()) {
             st.crossbow = SpectralModelEntity.spawn(level,
                     SpectralModelEntity.CROSSBOW, player.getEyePosition(),
-                    0.62f, player.getYRot(), player.getXRot(), -1);
+                    CROSSBOW_SCALE, player.getYRot(), player.getXRot(), -1);
         }
     }
 
@@ -803,7 +967,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         st.crossbowUntil = level.getGameTime() + CROSSBOW_TICKS;
         st.crossbow = SpectralModelEntity.spawn(level,
                 SpectralModelEntity.CROSSBOW, player.getEyePosition(),
-                0.72f, player.getYRot(), player.getXRot(), -1);
+                CROSSBOW_SCALE, player.getYRot(), player.getXRot(), -1);
         sigil(level, player.position().add(0, 1.5, 0));
         dust(level, player.position().add(0, 1.3, 0), 14);
         level.playSound(null, player.blockPosition(),
@@ -824,10 +988,10 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle();
         SpectralModelEntity bolt = SpectralModelEntity.spawn(level,
-                SpectralModelEntity.BOLT, eye.add(look.scale(1.1)),
-                0.9f + charge * 0.5f, player.getYRot(), player.getXRot(),
+                SpectralModelEntity.BOLT, eye.add(look.scale(0.95)),
+                0.75f + charge * 0.35f, player.getYRot(), player.getXRot(),
                 400);
-        bolt.setDeltaMovement(look.scale((1.9 + 1.8 * charge) * AbilityUtil.dexProjectileMul(player)));
+        bolt.setDeltaMovement(look.scale((2.7 + 2.3 * charge) * AbilityUtil.speedProjectileMul(player)));
         // Real projectile: tip aligned to velocity, damage
         // once on hit, full charge pierces 1 extra, then the
         // bolt sticks in block/mob 5.5s and dusts away.
@@ -880,7 +1044,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
             if (st.sword != null && !st.sword.isRemoved()
                     && player.level() instanceof ServerLevel level) {
                 endSword(player, level, st, data, level.getGameTime(),
-                        data.masteryLevel("spectral"));
+                        OmniData.FULL_TIER);
             }
             player.displayClientMessage(net.minecraft.network.chat
                     .Component.literal("◆ Soul Sword OFF (auto-summon paused)"),
@@ -906,8 +1070,8 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         }
         State st = state(player);
         long now = level.getGameTime();
-        int mastery = data.masteryLevel("spectral");
-        float scale = data.powerScale() * OmniData.masteryScale(mastery);
+        int tier = OmniData.FULL_TIER;
+        float scale = data.powerScale() * OmniData.abilityDamageScale();
         Vec3 fwd = forward(player);
         Vec3 right = new Vec3(-fwd.z, 0, fwd.x);
 
@@ -921,12 +1085,12 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         boolean swordActive = st.sword != null && !st.sword.isRemoved()
                 && st.sword.level() == level && now < st.swordUntil;
         if (swordActive && !data.battleMode) {
-            endSword(player, level, st, data, now, mastery);
+            endSword(player, level, st, data, now, tier);
             swordActive = false;
         } else if (st.sword != null && !swordActive) {
             // Duration ran out: dissipate into a diamond sigil.
             if (!st.sword.isRemoved()) {
-                endSword(player, level, st, data, now, mastery);
+                endSword(player, level, st, data, now, tier);
             } else {
                 st.sword = null;
             }
@@ -938,25 +1102,25 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
             st.forceSummon = false;
             st.sword = SpectralModelEntity.spawn(level,
                     SpectralModelEntity.SWORD, player.position(),
-                    0.92f, player.getYRot(), 0, -1);
-            st.swordUntil = now + swordDurationTicks(mastery);
+                    SWORD_SCALE, player.getYRot(), 0, -1);
+            st.swordUntil = now + swordDurationTicks(tier);
             swordActive = true;
-            Vec3 at = player.position().add(right.scale(0.95))
-                    .add(0, 1.6, 0);
+            Vec3 at = player.position().add(right.scale(SWORD_SIDE))
+                    .add(fwd.scale(-0.42)).add(0, 1.35, 0);
             sigil(level, at);
             level.playSound(null, player.blockPosition(),
                     SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS,
                     0.9f, 1.4f);
             player.displayClientMessage(net.minecraft.network.chat
                     .Component.literal("\u25c6 Soul Sword summoned ("
-                            + swordDurationTicks(mastery) / 20 + "s)"),
+                            + swordDurationTicks(tier) / 20 + "s)"),
                     true);
         }
         if (swordActive) {
-            Vec3 home = player.position().add(right.scale(0.95))
-                    .add(fwd.scale(-0.30)).add(0, 1.05, 0);
+            Vec3 home = player.position().add(right.scale(SWORD_SIDE))
+                    .add(fwd.scale(-0.42)).add(0, 0.92, 0);
             Vec3 swordPos = home;
-            float swordPitch = 8f;
+            float swordPitch = -14f;
             if (now < st.slashUntil && st.slashTarget != null) {
                 double f = 1.0 - (st.slashUntil - now) / 6.0;
                 double reach = Math.sin(Math.min(1.0, f) * Math.PI);
@@ -972,7 +1136,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
             }
             if (data.battleMode) {
                 autoSlash(player, level, st, now, scale);
-                deflect(player, level, st, now, mastery);
+                deflect(player, level, st, now, tier);
             }
         }
         // Sync HUD/K timer once per second it changes.
@@ -993,14 +1157,15 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
             for (int i = 0; i < st.chakrams.size(); i++) {
                 double a = base + i * Math.PI;
                 Vec3 pos = player.position().add(
-                        Math.cos(a) * 1.65, 1.05, Math.sin(a) * 1.65);
+                        Math.cos(a) * CHAKRAM_RADIUS, 1.18,
+                        Math.sin(a) * CHAKRAM_RADIUS);
                 SpectralModelEntity c = st.chakrams.get(i);
                 c.setPos(pos.x, pos.y, pos.z);
                 c.setYRot(player.getYRot());
                 if (player.tickCount % 12 == 0) {
                     Fx.burst(level, Fx.dust(LILAC, 1.2f), pos, 2, 0.3, 0.03);
                 }
-                for (LivingEntity e : AbilityUtil.nearby(player, pos, 1.35)) {
+                for (LivingEntity e : AbilityUtil.nearby(player, pos, 1.15)) {
                     if (!isHostile(player, e)) continue;
                     long last = st.chakramHitAt.getOrDefault(
                             e.getUUID(), 0L);
@@ -1021,9 +1186,9 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         // --- Gauntlet discs beside the fists ---
         if (now < st.guardUntil && !st.gauntlets.isEmpty()) {
             for (int i = 0; i < st.gauntlets.size(); i++) {
-                double side = i == 0 ? 0.80 : -0.80;
+                double side = i == 0 ? 0.52 : -0.52;
                 Vec3 pos = player.position().add(right.scale(side))
-                        .add(fwd.scale(0.58)).add(0, 1.12, 0);
+                        .add(fwd.scale(0.48)).add(0, 1.18, 0);
                 SpectralModelEntity g = st.gauntlets.get(i);
                 g.setPos(pos.x, pos.y, pos.z);
                 g.setYRot(player.getYRot());
@@ -1037,15 +1202,12 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
         if (st.spear != null) {
             if (now < st.spearUntil && !st.spear.isRemoved()) {
                 Vec3 pos = player.getEyePosition()
-                        .add(right.scale(0.55))
-                        .add(fwd.scale(0.55)).add(0, -0.42, 0);
+                        .add(right.scale(0.44))
+                        .add(player.getLookAngle().scale(0.52))
+                        .add(0, -0.58, 0);
                 st.spear.setPos(pos.x, pos.y, pos.z);
                 st.spear.setYRot(player.getYRot());
                 st.spear.setXRot(player.getXRot() - 8f);
-                if (player.tickCount % 16 == 0) {
-                    Fx.burst(level, Fx.dust(LILAC, 1.2f),
-                            pos.add(0, 0.5, 0), 2, 0.4, 0.03);
-                }
             } else {
                 sigil(level, st.spear.position().add(0, 0.6, 0));
                 st.spear.discard();
@@ -1053,35 +1215,97 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
             }
         }
 
-        // --- Spectral hands + carried thing (v3.5.0) ---
+        // --- Spectral hands + carried thing (v3.5.0;
+        // dev12: pose phases + eased follow, no snapping) ---
         if (!st.hands.isEmpty()) {
             if (now >= st.handsUntil) {
                 releaseCarried(player, st, false);
+                dust(level, player.position().add(0, 1.4, 0), 6);
                 st.hands.forEach(SpectralModelEntity::discard);
                 st.hands.clear();
             } else {
                 boolean carrying = st.carried != null
                         || st.carriedBlock != null
                         || carryingChunk(st);
+                // Velocity lead so hands do not trail behind
+                // a sprinting/flying owner.
+                Vec3 lead = player.getDeltaMovement()
+                        .multiply(1.7, 0.4, 1.7);
                 for (int i = 0; i < st.hands.size(); i++) {
-                    double side = i == 0 ? 1.05 : -1.05;
-                    double punch = (now < st.punchUntil
-                            && st.punchSide == i)
-                            ? Math.sin((st.punchUntil - now) / 7.0
-                                    * Math.PI) * 1.9 : 0;
-                    double fwdDist = carrying ? 2.55 : 0.95 + punch;
-                    Vec3 pos = player.position()
-                            .add(right.scale(carrying ? side * 0.72 : side))
+                    boolean punching = now < st.punchUntil
+                            && st.punchSide == i;
+                    double side = i == 0 ? HAND_SIDE : -HAND_SIDE;
+                    // Punch thrust eases in/out over the clip;
+                    // the fist also crosses toward centre.
+                    double punch = punching
+                            ? Math.sin((st.punchUntil - now)
+                                    / (double) HAND_PUNCH_TICKS
+                                    * Math.PI) : 0;
+                    double sideDist = carrying ? side * 0.76
+                            : side * (1.0 - punch * 0.42);
+                    double fwdDist = carrying ? 2.38
+                            : HAND_FORWARD + punch * 1.82;
+                    double bob = Math.sin(now * 0.14 + i * 2.1)
+                            * 0.045;
+                    Vec3 anchor = player.position().add(lead)
+                            .add(right.scale(sideDist))
                             .add(fwd.scale(fwdDist))
-                            .add(0, 1.05 + Math.sin(now * 0.16 + i * 2.1)
-                                    * 0.07, 0);
+                            .add(0, (carrying ? 1.30 : HAND_HEIGHT)
+                                    + bob, 0);
+                    // Eased follow: calm lag at idle/hold,
+                    // near-rigid on the punching fist. Snap
+                    // only on teleport-scale gaps.
+                    double k = punching ? 0.74
+                            : carrying ? 0.32 : 0.36;
+                    Vec3 cur = st.handPos[i];
+                    Vec3 pos = cur == null
+                            || cur.distanceToSqr(anchor) > 10.2
+                            ? anchor
+                            : new Vec3(
+                                    handEase(cur.x, anchor.x, k),
+                                    handEase(cur.y, anchor.y, k),
+                                    handEase(cur.z, anchor.z, k));
+                    st.handPos[i] = pos;
+                    // Palm direction per phase: fist forward,
+                    // palms cupping inward while carrying,
+                    // slight inward turn at idle. Yaw/pitch
+                    // ease so look flicks do not whip hands.
+                    // dev44 owner: palms face where the
+                    // player is looking - exact look yaw in
+                    // every phase (no inward idle turn; the
+                    // cupped hold position still reads).
+                    float targetYaw = player.getYRot();
+                    // Idle/grab pitch stays shallow so the
+                    // big floating hands read fingers-up with
+                    // thumbs medial from back/front/first
+                    // person; punch still drives fingers
+                    // forward into the strike.
+                    float targetPitch = handAimPitch(
+                            player.getXRot());
+                    float ky = punching ? 0.72f : 0.38f;
+                    st.handYaw[i] = handAngleEase(
+                            st.handYaw[i], targetYaw, ky);
+                    st.handPitch[i] = (float) handEase(
+                            st.handPitch[i], targetPitch, ky);
                     SpectralModelEntity h = st.hands.get(i);
                     h.setPos(pos.x, pos.y, pos.z);
-                    h.setYRot(player.getYRot());
-                    h.setXRot(carrying ? 18f : player.getXRot() * 0.4f);
+                    h.setYRot(st.handYaw[i]);
+                    h.setXRot(st.handPitch[i]);
+                    h.setPose(handPoseFor(punching,
+                            now < st.grabUntil, carrying,
+                            now < st.handsSummonUntil,
+                            now < st.releaseUntil), false);
                 }
-                if (player.tickCount % 18 == 0) {
-                    dust(level, player.position().add(0, 1.4, 0), 4);
+                // Ambient motes capped: 2 per hand, staggered.
+                if (player.tickCount % 24 == 0
+                        || player.tickCount % 24 == 12) {
+                    int i = player.tickCount % 24 == 0 ? 0 : 1;
+                    if (i < st.hands.size()) {
+                        Fx.burst(level, Fx.dust(LILAC, 1.15f),
+                                st.hands.get(i).position()
+                                        .add(0, 0.35, 0),
+                                2, 0.34, 0.025);
+                    }
                 }
                 Vec3 carryAt = player.getEyePosition()
                         .add(player.getLookAngle().scale(3.6))
@@ -1124,11 +1348,11 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
             if (now < st.crossbowUntil && !st.crossbow.isRemoved()) {
                 float charge = st.drawStart >= 0
                         ? crossbowCharge(now - st.drawStart) : 0f;
-                double fwdDist = 1.05 - charge * 0.34;
+                double fwdDist = 0.78 - charge * 0.24;
                 Vec3 pos = player.getEyePosition()
-                        .add(right.scale(0.22))
+                        .add(right.scale(0.30))
                         .add(player.getLookAngle().scale(fwdDist))
-                        .add(0, -0.34 + charge * 0.10, 0);
+                        .add(0, -0.38 + charge * 0.10, 0);
                 if (charge >= 1f && player.tickCount % 4 == 0) {
                     Fx.burst(level, Fx.dust(0xF5C542, 1.2f),
                             pos.add(0, 0.25, 0), 2, 0.3, 0.03);
@@ -1176,7 +1400,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
     }
 
     private static void deflect(ServerPlayer player, ServerLevel level,
-                                State st, long now, int mastery) {
+                                State st, long now, int tier) {
         if (now < st.deflectReadyAt) return;
         AABB box = player.getBoundingBox().inflate(3.6);
         for (Projectile p : level.getEntitiesOfClass(Projectile.class,
@@ -1189,7 +1413,7 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
                 continue; // not actually incoming
             }
             st.deflectReadyAt = now + DEFLECT_COOLDOWN;
-            if (level.random.nextDouble() >= deflectChance(mastery)) {
+            if (level.random.nextDouble() >= deflectChance(tier)) {
                 return; // whiffed parry, cooldown still spent
             }
             Vec3 at = p.position();
@@ -1209,13 +1433,13 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
     /** Dissipate: diamond sigil burst + start cooldown. */
     private static void endSword(ServerPlayer player, ServerLevel level,
                                  State st, OmniData data, long now,
-                                 int mastery) {
+                                 int tier) {
         if (st.sword != null && !st.sword.isRemoved()) {
             sigil(level, st.sword.position().add(0, 1.0, 0));
             st.sword.discard();
         }
         st.sword = null;
-        st.swordReadyAt = now + swordCooldownTicks(mastery);
+        st.swordReadyAt = now + swordCooldownTicks(tier);
         data.spectralSwordCooldownEnd = st.swordReadyAt;
         level.playSound(null, player.blockPosition(),
                 SoundEvents.AMETHYST_BLOCK_BREAK, SoundSource.PLAYERS,
@@ -1246,6 +1470,9 @@ AbilityUtil.hurt(player, st.carried, 6f * st.handsScale);
 
     static boolean isHostile(ServerPlayer player, LivingEntity e) {
         if (e instanceof Monster) return true;
+        // Dev65: villagers are valid targets (owner test).
+        if (e instanceof net.minecraft.world.entity.npc
+                .AbstractVillager) return true;
         if (e instanceof Mob mob) return mob.getTarget() == player;
         return e instanceof ServerPlayer; // PvP: slash players too
     }

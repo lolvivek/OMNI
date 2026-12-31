@@ -206,11 +206,12 @@ public final class EmberHeat {
             next = state.setValue(CandleCakeBlock.LIT, !wasLit);
         }
         if (next == null) return false;
+        // Dev66: old extinguish way removed - sneak+
+        // right-click only LIGHTS. Extinguish is aim+sneak.
+        if (wasLit) return false;
         level.setBlock(pos, next, 3);
         if (wasLit) {
-            level.sendParticles(ParticleTypes.LARGE_SMOKE,
-                    pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5,
-                    12, 0.3, 0.3, 0.3, 0.03);
+            com.omni.power.Fx.burst(level, ParticleTypes.LARGE_SMOKE, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5), 12, 0.3, 0.03);
             AbilityUtil.sound(player, SoundEvents.FIRE_EXTINGUISH,
                     0.8f, 1.0f);
             player.displayClientMessage(Component.literal(
@@ -246,9 +247,7 @@ public final class EmberHeat {
                 level.setBlock(pos,
                         net.minecraft.world.level.block.Blocks.AIR
                                 .defaultBlockState(), 11);
-                level.sendParticles(ParticleTypes.LARGE_SMOKE,
-                        pos.getX() + 0.5, pos.getY() + 0.5,
-                        pos.getZ() + 0.5, 14, 0.35, 0.35, 0.35, 0.03);
+                com.omni.power.Fx.burst(level, ParticleTypes.LARGE_SMOKE, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5), 14, 0.35, 0.03);
                 AbilityUtil.sound(player, SoundEvents.FIRE_EXTINGUISH,
                         0.9f, 0.9f);
                 player.displayClientMessage(Component.literal(
@@ -284,14 +283,94 @@ public final class EmberHeat {
             level.setBlock(pos, state.setValue(
                     AbstractFurnaceBlock.LIT, false), 3);
         }
-        level.sendParticles(ParticleTypes.LARGE_SMOKE,
-                pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5,
-                12, 0.3, 0.3, 0.3, 0.03);
+        com.omni.power.Fx.burst(level, ParticleTypes.LARGE_SMOKE, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.9, pos.getZ() + 0.5), 12, 0.3, 0.03);
         AbilityUtil.sound(player, SoundEvents.FIRE_EXTINGUISH, 0.8f, 1.0f);
         player.displayClientMessage(Component.literal(
                 "🔥 Furnace extinguished").withStyle(
                 net.minecraft.ChatFormatting.GRAY), true);
         return true;
+    }
+
+    /** Dev66 PYREHEART: aim + sneak extinguishes fire
+     *  aimed at (entity on fire, fire block, lit
+     *  campfire/candle/furnace) within 16 blocks. No
+     *  click. Called every 4 ticks while sneaking. */
+    public static boolean aimSneakExtinguish(ServerPlayer player) {
+        if (!(player.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        // Entity aimed at, on fire.
+        var target = AbilityUtil.targetEntity(player, 16);
+        if (target != null && target.isOnFire()) {
+            target.clearFire();
+            com.omni.power.Fx.burst(level, ParticleTypes.LARGE_SMOKE, new net.minecraft.world.phys.Vec3(target.getX(), target.getY() + 1.0, target.getZ()), 14, 0.35, 0.03);
+            AbilityUtil.sound(player,
+                    SoundEvents.FIRE_EXTINGUISH, 0.9f, 0.9f);
+            player.displayClientMessage(Component.literal(
+                    "🔥 Fire extinguished").withStyle(
+                    net.minecraft.ChatFormatting.GRAY), true);
+            return true;
+        }
+        // Fire / lit block along the aim ray.
+        net.minecraft.world.phys.Vec3 eye =
+                player.getEyePosition();
+        net.minecraft.world.phys.Vec3 look =
+                player.getLookAngle();
+        BlockPos last = null;
+        for (double t = 0.5; t <= 16.0; t += 0.25) {
+            BlockPos pos = BlockPos.containing(
+                    eye.add(look.scale(t)));
+            if (pos.equals(last)) continue;
+            last = pos;
+            BlockState state = level.getBlockState(pos);
+            if (state.getBlock() instanceof
+                    net.minecraft.world.level.block
+                            .BaseFireBlock) {
+                level.setBlock(pos, net.minecraft.world.level
+                        .block.Blocks.AIR.defaultBlockState(), 11);
+                smokeMsg(player, level, pos);
+                return true;
+            }
+            if (isFurnace(state) && state.hasProperty(
+                    AbstractFurnaceBlock.LIT)
+                    && state.getValue(AbstractFurnaceBlock.LIT)) {
+                return extinguishFurnace(player, pos);
+            }
+            Block b = state.getBlock();
+            if ((b instanceof CampfireBlock
+                    && state.getValue(CampfireBlock.LIT))
+                    || (b instanceof CandleBlock
+                    && state.getValue(CandleBlock.LIT))
+                    || (b instanceof CandleCakeBlock
+                    && state.getValue(CandleCakeBlock.LIT))) {
+                BlockState off = b instanceof CampfireBlock
+                        ? state.setValue(CampfireBlock.LIT, false)
+                        : b instanceof CandleBlock
+                        ? state.setValue(CandleBlock.LIT, false)
+                        : state.setValue(CandleCakeBlock.LIT,
+                                false);
+                level.setBlock(pos, off, 3);
+                smokeMsg(player, level, pos);
+                return true;
+            }
+            // Solid block stops the ray (fire behind a wall
+            // is not aimed at).
+            if (!state.isAir() && !state.getCollisionShape(
+                    level, pos).isEmpty()) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static void smokeMsg(ServerPlayer player,
+                                 ServerLevel level, BlockPos pos) {
+        com.omni.power.Fx.burst(level, ParticleTypes.LARGE_SMOKE, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.7, pos.getZ() + 0.5), 14, 0.35, 0.03);
+        AbilityUtil.sound(player, SoundEvents.FIRE_EXTINGUISH,
+                0.9f, 0.9f);
+        player.displayClientMessage(Component.literal(
+                "🔥 Fire extinguished").withStyle(
+                net.minecraft.ChatFormatting.GRAY), true);
     }
 
     /** Sneak+right-click TNT: ignite it (flint-and-steel rules). */
@@ -309,14 +388,9 @@ public final class EmberHeat {
     /** Small flame puff, no swarm. */
     private static void flame(ServerLevel level, BlockPos pos,
                               boolean burst) {
-        level.sendParticles(ParticleTypes.FLAME,
-                pos.getX() + 0.5, pos.getY() + 0.7,
-                pos.getZ() + 0.5, burst ? 10 : 2,
-                0.3, 0.25, 0.3, 0.02);
+        com.omni.power.Fx.burst(level, ParticleTypes.FLAME, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.7, pos.getZ() + 0.5), burst ? 10 : 2, 0.3, 0.02);
         if (burst) {
-            level.sendParticles(ParticleTypes.LAVA,
-                    pos.getX() + 0.5, pos.getY() + 0.8,
-                    pos.getZ() + 0.5, 3, 0.25, 0.2, 0.25, 0.0);
+            com.omni.power.Fx.burst(level, ParticleTypes.LAVA, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5), 3, 0.25, 0.0);
         }
     }
 }

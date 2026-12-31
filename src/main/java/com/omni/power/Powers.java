@@ -8,6 +8,7 @@ import com.omni.power.impl.WardenPower;
 import com.omni.power.impl.FrostPower;
 import com.omni.power.impl.WoodPower;
 import com.omni.power.impl.SpectralPower;
+import com.omni.power.impl.ArcheartPower;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -31,6 +32,7 @@ public final class Powers {
         register(new FrostPower());
         register(new WoodPower());
         register(new SpectralPower()); // 8th power v3.4.0
+        register(new ArcheartPower()); // 9th power v4.0.0-dev (armor)
         // register(new MyCustomPower());   // <-- your powers go here
     }
 
@@ -44,7 +46,7 @@ public final class Powers {
 
     /** Internal ids never change (save compat). Display
      *  names: PYREHEART/TEMPEST/UMBRA/TITANFIST/THE WARDEN/
-     *  WINTERFALL/HEARTWOOD/SOULFORGE. Commands accept ONLY
+     *  WINTERFALL/HEARTWOOD/SOULFORGE/ARCHEART. Commands accept ONLY
      *  the new names (v3.6.4 cleanup - old names like
      *  emberheart/storm/wood no longer work in commands,
      *  help or tab-complete; saved data still uses ids). */
@@ -59,6 +61,7 @@ public final class Powers {
         COMMAND_NAMES.put("winterfall", "frost");
         COMMAND_NAMES.put("heartwood", "wood");
         COMMAND_NAMES.put("soulforge", "spectral");
+        COMMAND_NAMES.put("archeart", "archeart");
     }
 
     /** Command/GUI lookup: new name -> power, else null.

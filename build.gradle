@@ -115,6 +115,24 @@ repositories {
     // Put repositories for dependencies here
     // ForgeGradle automatically adds the Forge maven and Maven Central for you
 
+    // GeckoLib (REQUIRED dependency since 4.0.0, armor
+    // power suits): official GeckoLib maven. Players and the
+    // server must install GeckoLib 4.x for Forge 1.20.1
+    // separately - it is not bundled into the Omni jar.
+    maven {
+        name = 'GeckoLib'
+        url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
+        content { includeGroupByRegex("software\\.bernie.*") }
+    }
+    // playerAnimator (REQUIRED since dev17, suit body
+    // animations): KosmX maven. Not bundled; players+server
+    // install player-animation-lib-forge-1.0.2-rc1+1.20.
+    maven {
+        name = 'KosmX'
+        url = 'https://maven.kosmx.dev/'
+        content { includeGroupByRegex("dev\\.kosmx.*") }
+    }
+
     // If you have mod jar dependencies in ./libs, you can declare them as a repository like so.
     // See https://docs.gradle.org/current/userguide/declaring_repositories.html#sub:flat_dir_resolver
     // flatDir {
@@ -129,6 +147,17 @@ dependencies {
     // If the group id is "net.minecraft" and the artifact id is one of ["client", "server", "joined"],
     // then special handling is done to allow a setup of a vanilla dependency without the use of an external repository.
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+
+    // GeckoLib 4.8.6 (Forge 1.20.1, needs Forge >= 47.1).
+    // fg.deobf remaps it to official mappings for dev; the
+    // shipped game uses the SRG jar players install.
+    // mods.toml accepts [4.4,5) - do not widen past 4.x
+    // without re-testing (GeckoLib 5 is a different API).
+    implementation fg.deobf("software.bernie.geckolib:geckolib-forge-1.20.1:4.8.6")
+    // playerAnimator 1.0.2-rc1+1.20 (Forge 1.20.1, MIT).
+    // PAL has no Forge 1.20.1 build; this is the fit.
+    // Dev runs also need mixin.env.remapRefMap=true.
+    implementation fg.deobf("dev.kosmx.player-anim:player-animation-lib-forge:1.0.2-rc1+1.20")
 
     // Example mod dependency with JEI - using fg.deobf() ensures the dependency is remapped to your development mappings
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime

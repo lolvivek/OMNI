@@ -114,7 +114,47 @@ public final class Awakening {
         };
     }
 
-    /** The 7 generic-awakening starters (never Warden). */
+    // ---------- ARCHEART: Broken Armor awakening ----------
+    // Unique trigger (user 2026-12-25), NOT a Cause: a worn
+    // METAL armor piece breaks from a real hostile hit that
+    // leaves the player at half health or below. Same pity
+    // curve + 10-min cooldown, failure total silence, never
+    // in the generic pool (not in STARTERS, no Cause maps to
+    // it - like Warden it must be earned its own way).
+    // Anti-farm is in the predicate: hostile damage only
+    // (mob/player/explosion - never cactus/fall/fire/self/
+    // durability grind), the piece must actually break on
+    // that hit, and health must end at/below half.
+
+    /** Metal armor materials that count (chain/iron/gold/
+     *  diamond/netherite). Leather/turtle never count. */
+    public static boolean isMetalArmorMaterial(String name) {
+        if (name == null) return false;
+        String n = name.toLowerCase(java.util.Locale.ROOT);
+        return n.contains("chain") || n.contains("iron")
+                || n.contains("gold") || n.contains("diamond")
+                || n.contains("netherite");
+    }
+
+    /**
+     * Should this armor-break roll for ARCHEART? Pure
+     * predicate; the event glue (ModEvents) snapshots worn
+     * armor before the hit and reports what broke.
+     * Admin-disabled ARCHEART blocks new awakenings only.
+     */
+    public static boolean brokenArmorShouldRoll(
+            boolean hasPower, boolean archeartDisabled,
+            boolean hostileHit, boolean metalPieceBroke,
+            float healthAfter, float maxHealth,
+            long now, long cooldownEnd) {
+        if (hasPower || archeartDisabled) return false;
+        if (!hostileHit || !metalPieceBroke) return false;
+        if (now < cooldownEnd) return false;
+        return maxHealth > 0 && healthAfter <= maxHealth / 2f;
+    }
+
+    /** The 7 generic-awakening starters (never Warden,
+     *  never ARCHEART - Broken Armor only). */
     public static final String[] STARTERS = {"emberheart",
             "stormborn", "voidwalker", "stonefist", "frost",
             "wood", "spectral"};

@@ -1,5 +1,8 @@
 # Omni roadmap
 
+> **dev26 supersedes mastery references below:** mastery system removed — all abilities/passives/ult unlocked at full scaling when a power is gained; no mastery XP/gates/command/config. Historical numbers kept for reference.
+
+
 Goal: grow the MVP into a full "awaken a Main Power by surviving
 near death, master it, become a legend" experience. Phases are ordered so each one builds on the
 last and stays playable. Sizes are rough (S = an evening, M = a few

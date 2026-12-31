@@ -21,7 +21,7 @@ package com.omni.power;
  * </ul>
  *
  * If you don't set a cast type, Omni guesses from the unlock
- * mastery: unlock &le; 15 = RAISE, above that = CHARGE. Set it
+ * slot tier: &le; 15 = RAISE, above that = CHARGE. Set it
  * explicitly in the Ability constructor to override (see
  * docs/POWER_TEMPLATE.md).
  */
@@ -43,8 +43,11 @@ public enum CastType {
     THROW(16),   // v3.5 right-arm throw (owner reference): windup
                  // shoulder-height elbow bent, quick forward
                  // release, follow-through down; body subtle
-    CATCH(14);   // v3.5 right-arm catch: extend palm open, grab
+    CATCH(14),   // v3.5 right-arm catch: extend palm open, grab
                  // snap, pull to chest, slight torso recoil
+    GRAPPLE(32); // dev9 Wood pull: arm stays extended toward
+                 // the anchor under tension for the whole
+                 // haul (appended: ordinals stay compatible)
 
     /** Total animation length in ticks (20 ticks = 1 second). */
     public final int durationTicks;
@@ -54,8 +57,8 @@ public enum CastType {
     }
 
     /** Sensible default when a power doesn't specify a cast type. */
-    public static CastType defaultForUnlock(int unlockMastery) {
-        return unlockMastery <= 15 ? RAISE : CHARGE;
+    public static CastType defaultForSlotTier(int slotTier) {
+        return slotTier <= 15 ? RAISE : CHARGE;
     }
 
     /** Safe lookup from a network ordinal (never throws). */

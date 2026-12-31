@@ -1,5 +1,7 @@
 package com.omni.power;
 
+import com.omni.registry.ModSounds;
+
 import com.omni.capability.OmniCapability;
 import com.omni.event.OmniLogic;
 import net.minecraft.ChatFormatting;
@@ -41,7 +43,14 @@ import java.util.UUID;
  * pieces): at cap, placement is refused with a message -
  * oldest is NEVER auto-removed. Sneak+attack your own piece
  * dismantles it for a partial stamina refund. Ownership is
- * stored in OmniData.buildPieces (survives restart/logout).
+ * stored per-player in OmniData.buildPieces (survives
+ * restart/logout) - that list IS the ownership record: a
+ * piece belongs to exactly the player whose data holds its
+ * entry, so clearNearby() can only ever touch the caller's
+ * own structures, never natural blocks or other players'.
+ * K menu (HEARTWOOD only): "Clear my builds" button removes
+ * own pieces within CLEAR_RADIUS, two-click confirm on the
+ * client, everything re-validated server-side.
  * Stamina per piece by size (COSTS); ability base cost 4 is
  * adjusted up/down to the piece cost, refunded on cycle/
  * blocked/cap so only placed pieces cost.
@@ -61,8 +70,15 @@ public final class WoodBuild {
     public static final float COST = 4f; // ability base cost
     public static final int COOLDOWN_TICKS = 7; // 0.35s repeat
     public static final int DEFAULT_CAP = 256;
+    /** K-menu clear radius (blocks, 3D, player to nearest
+     *  cell of the piece; a piece with any cell inside is
+     *  removed whole). Fixed server-side, never client-sent. */
+    public static final double CLEAR_RADIUS = 32.0;
+    /** Min ticks between clear requests (packet spam guard). */
+    public static final int CLEAR_COOLDOWN_TICKS = 20;
 
     private static final Map<UUID, Long> LAST_BUILD = new HashMap<>();
+    private static final Map<UUID, Long> LAST_CLEAR = new HashMap<>();
 
     /** Cycle to the next piece (DOUBLE-SNEAK only, v3.6.4).
      *  Changing piece never places and costs no stamina.
@@ -218,6 +234,118 @@ public final class WoodBuild {
                 + "|" + piece + "|" + facing.getName();
     }
 
+    /** One ownership entry parsed from OmniData.buildPieces
+     *  ("dim|x|y|z|piece|facing"). Null if malformed. Pure. */
+    public record OwnedPiece(String dim, BlockPos feet,
+                             int piece, Direction facing) {}
+
+    public static OwnedPiece parseEntry(String entry) {
+        if (entry == null) return null;
+        String[] p = entry.split("\\|");
+        if (p.length != 6) return null;
+        try {
+            Direction facing = Direction.byName(p[5]);
+            int piece = Integer.parseInt(p[4]);
+            if (facing == null || piece < 0
+                    || piece >= NAMES.length) return null;
+            return new OwnedPiece(p[0], new BlockPos(
+                    Integer.parseInt(p[1]),
+                    Integer.parseInt(p[2]),
+                    Integer.parseInt(p[3])), piece, facing);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** Cell positions of a piece, geometry ONLY (no block
+     *  states): mirrors layout() exactly - keep the two in
+     *  sync. Used for radius checks, including the K-menu
+     *  count label every render frame, so it must stay
+     *  allocation-light and registry-free. Pure, tested. */
+    public static List<BlockPos> cellPositions(int piece,
+            BlockPos feet, Direction facing) {
+        Direction side = facing.getClockWise();
+        List<BlockPos> out = new ArrayList<>();
+        switch (piece) {
+            case SINGLE -> out.add(feet);
+            case WALL, DOOR, WINDOW -> {
+                BlockPos o = feet.relative(facing, 3);
+                for (int h = 0; h < 3; h++)
+                    for (int w = -1; w <= 1; w++)
+                        out.add(o.relative(side, w).above(h));
+            }
+            case FLOOR -> {
+                BlockPos o = feet.relative(facing, 2);
+                for (int a = -1; a <= 1; a++)
+                    for (int w = -1; w <= 1; w++)
+                        out.add(o.relative(facing, a)
+                                .relative(side, w));
+            }
+            case RAMP -> {
+                BlockPos o = feet.relative(facing, 2);
+                for (int i = 0; i < 4; i++)
+                    for (int w = -1; w <= 1; w++)
+                        out.add(o.relative(facing, i)
+                                .relative(side, w).above(i));
+            }
+            case STAIRS -> {
+                BlockPos o = feet.relative(facing, 2);
+                for (int i = 0; i < 4; i++)
+                    out.add(o.relative(facing, i).above(i));
+            }
+            case ROOF -> {
+                BlockPos o = feet.relative(facing, 3).above(3);
+                for (int layer = 0; layer < 3; layer++) {
+                    int r = 2 - layer;
+                    for (int a = -r; a <= r; a++)
+                        for (int w = -r; w <= r; w++)
+                            out.add(o.relative(facing, a)
+                                    .relative(side, w).above(layer));
+                }
+            }
+            case PILLAR -> {
+                BlockPos o = feet.relative(facing, 2);
+                for (int h = 0; h < 4; h++) out.add(o.above(h));
+            }
+            case BRIDGE -> {
+                BlockPos o = feet.relative(facing, 1);
+                for (int i = 0; i < 6; i++)
+                    for (int w = 0; w <= 1; w++)
+                        out.add(o.relative(facing, i)
+                                .relative(side, w));
+            }
+            default -> { }
+        }
+        return out;
+    }
+
+    /** Is any cell of this owned piece within radius of
+     *  centre (same dimension only)? Pure, unit-tested;
+     *  shared by the K-menu count label and the server. */
+    public static boolean isNearby(OwnedPiece owned, String dim,
+                                   Vec3 centre, double radius) {
+        if (owned == null || !owned.dim().equals(dim)) return false;
+        double r2 = radius * radius;
+        for (BlockPos pos : cellPositions(owned.piece(),
+                owned.feet(), owned.facing())) {
+            if (pos.getCenter().distanceToSqr(centre) <= r2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Own pieces within CLEAR_RADIUS (K-menu label count). */
+    public static int countNearby(java.util.List<String> entries,
+                                  String dim, Vec3 centre) {
+        int n = 0;
+        for (String e : entries) {
+            if (isNearby(parseEntry(e), dim, centre,
+                    CLEAR_RADIUS)) n++;
+        }
+        return n;
+    }
+
     /** Cast entry (base stamina already paid): places the
      *  current piece IMMEDIATELY (v3.6.4 - no double-tap
      *  delay window; double-sneak changes the piece). */
@@ -297,22 +425,34 @@ public final class WoodBuild {
         for (Cell cell : layout) {
             BlockState st = level.getBlockState(cell.pos());
             if (!st.isAir() && !st.canBeReplaced()) {
-                refund(player, cost);
+                // Total deducted = max(paid, cost) after the
+                // top-up above; refund all of it (dev34).
+                refund(player, Math.max(paid, cost));
                 player.displayClientMessage(Component.literal(
                         "Blocked - cannot place " + NAMES[piece]
                         + " there").withStyle(ChatFormatting.YELLOW),
                         true);
                 AbilityUtil.sound(player,
-                        SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.6f);
+                        ModSounds.POWER_DENY.get(), 0.6f, 0.6f);
                 return;
             }
         }
         if (cost < paid) refund(player, paid - cost);
         LAST_BUILD.put(player.getUUID(), now);
-        // Instant build with a fast grow sweep (staged cells).
+        // Register ownership BEFORE staging cells, and each
+        // staged cell re-checks the entry still exists, so
+        // dismantle/clear inside the staging window cannot
+        // leave orphan unowned blocks (dev34 audit).
+        String entry = entry(player, feet, piece, facing);
+        OmniCapability.get(player).ifPresent(d ->
+                d.buildPieces.add(entry));
         for (int i = 0; i < layout.size(); i++) {
             Cell cell = layout.get(i);
             Fx.schedule(level, i / 6, () -> {
+                boolean[] stillOwned = {false};
+                OmniCapability.get(player).ifPresent(d ->
+                        stillOwned[0] = d.buildPieces.contains(entry));
+                if (!stillOwned[0]) return;
                 BlockState cur = level.getBlockState(cell.pos());
                 if (cur.isAir() || cur.canBeReplaced()) {
                     level.setBlock(cell.pos(), cell.state(), 3);
@@ -322,8 +462,6 @@ public final class WoodBuild {
             });
         }
         AbilityUtil.sound(player, SoundEvents.WOOD_PLACE, 1.0f, 0.95f);
-        OmniCapability.get(player).ifPresent(d ->
-                d.buildPieces.add(entry(player, feet, piece, facing)));
         OmniLogic.sync(player);
     }
 
@@ -354,15 +492,22 @@ public final class WoodBuild {
                         if (c.pos().equals(hit)) { contains = true; break; }
                     }
                     if (!contains) continue;
+                    int removedCells = 0;
                     for (Cell c : layout) {
                         BlockState cur = level.getBlockState(c.pos());
                         if (cur.getBlock() == c.state().getBlock()) {
                             level.setBlock(c.pos(),
                                     Blocks.AIR.defaultBlockState(), 3);
+                            removedCells++;
                         }
                     }
                     d.buildPieces.remove(i);
-                    float back = costOf(piece) / 2f;
+                    // Refund scales with cells actually still
+                    // there: mining the piece first then
+                    // dismantling pays ~nothing (dev34).
+                    float back = layout.isEmpty() ? 0f
+                            : costOf(piece) / 2f * removedCells
+                                    / layout.size();
                     d.stamina = Math.min(d.maxStamina(),
                             d.stamina + back);
                     player.displayClientMessage(Component.literal(
@@ -383,8 +528,94 @@ public final class WoodBuild {
         return done[0];
     }
 
-    /** Logout/death: clear repeat timer only (pieces permanent). */
+    /**
+     * K-menu "Clear my builds" (HEARTWOOD only, owner
+     * 2026-12-26): remove the CALLER'S OWN Wood Build
+     * pieces with any cell within CLEAR_RADIUS, whole
+     * piece at a time. Server-validated end to end: power
+     * must be wood, radius is fixed here (the packet carries
+     * no values), and only entries in the caller's own
+     * OmniData.buildPieces are candidates - other players'
+     * pieces live in their data and natural blocks have no
+     * entry, so neither can ever be touched. Inside a piece
+     * only cells still holding the placed block type are
+     * removed (same rule as dismantle; a cell the owner
+     * replaced with something else is left alone). Half
+     * stamina refund per piece, same as dismantle. Low
+     * particles: one small puff per piece, capped.
+     * Returns pieces removed.
+     */
+    public static int clearNearby(ServerPlayer player) {
+        if (!(player.level() instanceof ServerLevel level)) return 0;
+        boolean[] heartwood = {false};
+        OmniCapability.get(player).ifPresent(d ->
+                heartwood[0] = "wood".equals(d.powerId));
+        if (!heartwood[0] || !player.isAlive()) return 0;
+        long now = level.getGameTime();
+        if (now - LAST_CLEAR.getOrDefault(player.getUUID(), -100L)
+                < CLEAR_COOLDOWN_TICKS) return 0;
+        LAST_CLEAR.put(player.getUUID(), now);
+        String dim = level.dimension().location().toString();
+        Vec3 centre = player.position().add(0, 1.0, 0);
+        int[] removed = {0};
+        int[] blocks = {0};
+        float[] refund = {0f};
+        OmniCapability.get(player).ifPresent(d -> {
+            var it = d.buildPieces.iterator();
+            while (it.hasNext()) {
+                OwnedPiece owned = parseEntry(it.next());
+                if (!isNearby(owned, dim, centre,
+                        CLEAR_RADIUS)) continue;
+                var cells = layout(owned.piece(), owned.feet(),
+                        owned.facing());
+                int removedCells = 0;
+                for (Cell c : cells) {
+                    BlockState cur = level.getBlockState(c.pos());
+                    if (cur.getBlock() == c.state().getBlock()) {
+                        level.setBlock(c.pos(),
+                                Blocks.AIR.defaultBlockState(), 3);
+                        blocks[0]++;
+                        removedCells++;
+                    }
+                }
+                it.remove();
+                removed[0]++;
+                if (!cells.isEmpty()) {
+                    refund[0] += costOf(owned.piece()) / 2f
+                            * removedCells / cells.size();
+                }
+                if (removed[0] <= 12) {
+                    Fx.burst(level, Fx.dust(0xC8A165, 1.0f),
+                            owned.feet().getCenter(), 3, 0.4, 0.04);
+                }
+            }
+            if (removed[0] > 0) {
+                d.stamina = Math.min(d.maxStamina(),
+                        d.stamina + refund[0]);
+            }
+        });
+        if (removed[0] == 0) {
+            player.displayClientMessage(Component.literal(
+                    "No Wood Build pieces of yours within "
+                    + (int) CLEAR_RADIUS + " blocks")
+                    .withStyle(ChatFormatting.YELLOW), true);
+        } else {
+            AbilityUtil.sound(player, SoundEvents.WOOD_BREAK,
+                    1.0f, 0.9f);
+            player.displayClientMessage(Component.literal(
+                    "Removed " + removed[0] + " of your Wood Build"
+                    + " pieces (" + blocks[0] + " blocks) within "
+                    + (int) CLEAR_RADIUS + " blocks, +"
+                    + String.format("%.0f", refund[0]) + " stamina")
+                    .withStyle(ChatFormatting.GREEN), true);
+            OmniLogic.sync(player);
+        }
+        return removed[0];
+    }
+
+    /** Logout/death: clear repeat timers only (pieces permanent). */
     public static void forget(ServerPlayer player) {
         LAST_BUILD.remove(player.getUUID());
+        LAST_CLEAR.remove(player.getUUID());
     }
 }

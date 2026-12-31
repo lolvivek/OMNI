@@ -32,14 +32,14 @@ public final class ThunderWeapon {
 
     public static final float THROW_DAMAGE = 8.0f;
     /** Outbound speed blocks/tick (v3.6.2, was 1.85). */
-    public static final double OUTBOUND_SPEED = 2.2;
+    public static final double OUTBOUND_SPEED = 3.1;
     /** Return speed cap blocks/tick, accelerating curve. */
-    public static final double RETURN_MAX_SPEED = 2.6;
-    /** Throw range blocks: 32 at M0 -> 40 at M100 (+8,
-     *  v3.6.2 owner). Return from max range is reliable:
+    public static final double RETURN_MAX_SPEED = 3.4;
+    /** Throw range blocks: 56 -> 72 (dev44 long range,
+     *  was 32 -> 40). Return from max range is reliable:
      *  curve flight + out-of-render snap-in. */
-    public static double rangeForMastery(int mastery) {
-        return 32.0 + 8.0 * Math.max(0, Math.min(100, mastery)) / 100.0;
+    public static double rangeForTier(int tier) {
+        return 56.0 + 16.0 * Math.max(0, Math.min(100, tier)) / 100.0;
     }
     /** Damage from held weapon + thunder, capped (v3.5.0):
      *  empty-hand summoned axe counts as 7 weapon damage.
@@ -125,7 +125,7 @@ public final class ThunderWeapon {
 
     /** Cast: throw held main-hand stack, or a summoned axe. */
     public static boolean throwHeld(ServerPlayer player, float scale,
-                                    int mastery) {
+                                    int tier) {
         if (!(player.level() instanceof ServerLevel level)) return false;
         if (isOut(player)) return false;
         ItemStack held = player.getMainHandItem();
@@ -151,14 +151,14 @@ public final class ThunderWeapon {
         // the THROW clip - weapon spawns then, head-first.
         Fx.burst(level, ParticleTypes.ELECTRIC_SPARK,
                 player.position().add(0, 1.5, 0), 8, 0.3, 0.08);
-        // Strength scales thrown damage (cap +40, Power parity);
-        // Dexterity scales throw projectile speed (cap +20%).
-        float[] strDex = {1f, 1f};
+        // Strength scales thrown damage (Power parity);
+        // Speed scales throw projectile speed.
+        float[] strSpeed = {1f, 1f};
         com.omni.capability.OmniCapability.get(player).ifPresent(d -> {
-            strDex[0] = d.strengthMul();
-            strDex[1] = d.dexProjectileMul();
+            strSpeed[0] = d.strengthMul();
+            strSpeed[1] = d.speedProjectileMul();
         });
-        float dmg = throwDamage(weaponDamageOf(stack), scale) * strDex[0];
+        float dmg = throwDamage(weaponDamageOf(stack), scale) * strSpeed[0];
         ItemStack thrown = stack;
         boolean summonedFinal = summoned;
         Fx.schedule(level, 5, () -> {
@@ -181,15 +181,15 @@ public final class ThunderWeapon {
             Vec3 from = player.getEyePosition()
                     .add(look.scale(0.9)).add(right.scale(0.35))
                     .add(0, -0.15, 0);
-            Vec3 vel = player.getLookAngle().scale(OUTBOUND_SPEED * strDex[1]);
+            Vec3 vel = player.getLookAngle().scale(OUTBOUND_SPEED * strSpeed[1]);
             ThunderWeaponEntity e = ThunderWeaponEntity.spawn(
                     level, player, from, vel, dmg, thrown,
                     summonedFinal, ThunderWeaponEntity.THROWN);
-            e.maxRange = rangeForMastery(mastery);
+            e.maxRange = rangeForTier(tier);
             // Constant outgoing orientation = crosshair.
             e.setYRot(player.getYRot());
             e.setXRot(player.getXRot());
-            e.strengthMul = strDex[0];
+            e.strengthMul = strSpeed[0];
             // Low blue-primary / purple-secondary sparks.
             Fx.burst(level, ParticleTypes.ELECTRIC_SPARK, from, 4, 0.18, 0.06);
             Fx.burst(level, Fx.dust(0xA855F7, 0.4f), from, 1, 0.15, 0.05);

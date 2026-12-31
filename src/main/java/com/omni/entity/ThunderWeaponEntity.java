@@ -2,6 +2,7 @@ package com.omni.entity;
 
 import com.omni.power.AbilityUtil;
 import com.omni.power.Fx;
+import com.omni.power.GroundRepair;
 import com.omni.power.ThunderWeapon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
@@ -64,7 +65,7 @@ public class ThunderWeaponEntity extends Entity {
 
     @Nullable public UUID ownerId;
     public float damage = 8f;
-    /** Max outbound range (mastery-scaled, set on throw). */
+    /** Max outbound range (tier-scaled, set on throw). */
     public double maxRange = 40.0;
     /** Owner Strength multiplier for knockback scaling. */
     public float strengthMul = 1f;
@@ -92,6 +93,9 @@ public class ThunderWeaponEntity extends Entity {
     public int ageTicks() { return age; }
 
     public void setMode(int mode) {
+        // dev58: recall spam while returning reset age +
+        // hitOnce (re-hits). Same mode = no-op.
+        if (mode() == mode) return;
         entityData.set(MODE, mode);
         age = 0;
         if (mode == RETURNING) hitOnce.clear();
@@ -165,11 +169,9 @@ public class ThunderWeaponEntity extends Entity {
                 Fx.line(sl, Fx.dust(0x2EA6FF, 0.32f),
                         position().subtract(vel), position(), 0.7);
             }
-            sl.sendParticles(ParticleTypes.ELECTRIC_SPARK,
-                    getX(), getY(), getZ(), n, 0.10, 0.10, 0.10, 0.02);
+            com.omni.power.Fx.burst(sl, ParticleTypes.ELECTRIC_SPARK, new net.minecraft.world.phys.Vec3(getX(), getY(), getZ()), n, 0.10, 0.02);
             if (age % 6 == 0) {
-                sl.sendParticles(Fx.dust(0xA855F7, 0.4f),
-                        getX(), getY(), getZ(), 1, 0.08, 0.08, 0.08, 0.0);
+                com.omni.power.Fx.burst(sl, Fx.dust(0xA855F7, 0.4f), new net.minecraft.world.phys.Vec3(getX(), getY(), getZ()), 1, 0.08, 0.0);
             }
         }
     }
@@ -177,7 +179,7 @@ public class ThunderWeaponEntity extends Entity {
     private void tickThrown(ServerPlayer owner) {
         if (age % 2 == 0) trail(1);
         // Gentle drop only: head-first flight reaches the
-        // full mastery range (32->40) before returning.
+        // full tier range (32->40) before returning.
         Vec3 vel = getDeltaMovement().add(0, -0.006, 0);
         setDeltaMovement(vel);
         double dx = getX() - owner.getX();
@@ -251,6 +253,14 @@ public class ThunderWeaponEntity extends Entity {
                     LivingEntity.class, box,
                     e -> e.isAlive() && e != owner)) {
                 if (!hitOnce.add(target.getUUID())) continue;
+                // Suited Battle player: thunder weapon feeds
+                // the core (+100 charge) instead of damage +
+                // knockback. Sparks/sound below still play.
+                boolean absorbed = com.omni.power.armor
+                        .SuitCharge.absorbLightning(owner, target,
+                                com.omni.power.armor.SuitPowerMath
+                                        .THUNDER_WEAPON_CHARGE);
+                if (!absorbed) {
                 AbilityUtil.hurt(owner, target, dmg);
                 // Weight-based knockback along throw (or
                 // return-curve) direction + slight up.
@@ -267,6 +277,7 @@ public class ThunderWeaponEntity extends Entity {
                 target.setDeltaMovement(target.getDeltaMovement()
                         .add(dir.scale(kb[0])).add(0, kb[1], 0));
                 target.hurtMarked = true;
+                }
                 Fx.burst(sl, ParticleTypes.ELECTRIC_SPARK,
                         target.position().add(0, 1, 0), 7, 0.35, 0.1);
                 Fx.burst(sl, Fx.dust(0xA855F7, 0.6f),
@@ -307,6 +318,18 @@ public class ThunderWeaponEntity extends Entity {
         for (int z = -r; z <= r; z++) {
             BlockPos bp = c.offset(x, y, z);
             if (bp.distToCenterSqr(pos) > radius * radius) continue;
+            // Per-block spawn protection (dev12): the tunnel
+            // edge cannot eat into protected spawn even when
+            // the weapon centre is outside it.
+            if (!com.omni.power.UltDestruction.allowedAt(sl, bp)) {
+                BlockState st0 = sl.getBlockState(bp);
+                if (!st0.isAir()
+                        && !st0.getCollisionShape(sl, bp).isEmpty()
+                        && bp.distToCenterSqr(pos) < 1.1) {
+                    blocked = true;
+                }
+                continue;
+            }
             BlockState st = sl.getBlockState(bp);
             if (st.isAir() || !st.getFluidState().isEmpty()) continue;
             float hardness = st.getDestroySpeed(sl, bp);
@@ -323,10 +346,7 @@ public class ThunderWeaponEntity extends Entity {
                 continue;
             }
             if (blocksBroken % 3 == 0) {
-                sl.sendParticles(new BlockParticleOption(
-                                ParticleTypes.BLOCK, st),
-                        bp.getX() + 0.5, bp.getY() + 0.5, bp.getZ() + 0.5,
-                        5, 0.35, 0.35, 0.35, 0.12);
+                com.omni.power.Fx.burst(sl, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(bp.getX() + 0.5, bp.getY() + 0.5, bp.getZ() + 0.5), 5, 0.35, 0.12);
             }
             // Container contents drop (chest etc), block
             // itself drops nothing - no duplication.
@@ -335,6 +355,9 @@ public class ThunderWeaponEntity extends Entity {
                 net.minecraft.world.Containers.dropContents(
                         sl, bp, cont);
             }
+            // TITANFIST repair record (containers excluded
+            // by the block-entity rule).
+            GroundRepair.record(sl, bp, st);
             sl.removeBlock(bp, false);
             blocksBroken++;
         }

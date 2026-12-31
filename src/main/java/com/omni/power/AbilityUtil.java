@@ -20,32 +20,94 @@ import java.util.List;
 public final class AbilityUtil {
     private AbilityUtil() {}
 
-    /** Dexterity projectile-speed multiplier (1.0 - 1.20). */
-    public static float dexProjectileMul(ServerPlayer player) {
+    /** Speed projectile-speed multiplier (1.0 - 1.22). */
+    public static float speedProjectileMul(ServerPlayer player) {
         float[] mul = {1f};
         com.omni.capability.OmniCapability.get(player)
-                .ifPresent(d -> mul[0] = d.dexProjectileMul());
+                .ifPresent(d -> mul[0] = d.speedProjectileMul());
         return mul[0];
     }
 
-    /** Nearest living entity roughly in front of the player's crosshair. */
+    /** Living entity roughly in front of the crosshair.
+     *  Dev34 audit: line-of-sight required (no targeting
+     *  through walls), spectators excluded, and nearer
+     *  targets win ties instead of a farther centred one. */
     @Nullable
     public static LivingEntity targetEntity(ServerPlayer player, double range) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle();
         AABB box = player.getBoundingBox().expandTowards(look.scale(range)).inflate(1.5);
         LivingEntity best = null;
-        double bestDot = 0.92; // how centred it must be
+        double bestScore = -1;
         for (LivingEntity e : player.level().getEntitiesOfClass(LivingEntity.class, box,
-                e -> e != player && e.isAlive())) {
+                e -> e != player && e.isAlive()
+                        && !e.isSpectator())) {
+            double dist = e.distanceTo(player);
+            if (dist > range) continue;
             Vec3 to = e.getEyePosition().subtract(eye).normalize();
             double dot = to.dot(look);
-            if (dot > bestDot && e.distanceTo(player) <= range) {
-                bestDot = dot;
+            if (dot <= 0.92) continue; // how centred it must be
+            // Wall between eye and target = not targetable.
+            BlockHitResult wall = player.level().clip(
+                    new ClipContext(eye, e.getEyePosition(),
+                            ClipContext.Block.COLLIDER,
+                            ClipContext.Fluid.NONE, player));
+            if (wall.getType() != HitResult.Type.MISS
+                    && wall.getLocation().distanceTo(eye)
+                            < dist - 0.5) {
+                continue;
+            }
+            double score = dot - dist / (range * 8.0);
+            if (score > bestScore) {
+                bestScore = score;
                 best = e;
             }
         }
         return best;
+    }
+
+    /** Dev22 Lightning Strike point: entity feet, else
+     *  block surface hit, else march the aim ray to the
+     *  first ground surface under it - never air. */
+    public static BlockPos strikePoint(ServerPlayer player,
+                                       double range) {
+        LivingEntity target = targetEntity(player, range);
+        if (target != null) {
+            return groundSnap(player,
+                    target.blockPosition(), range);
+        }
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getLookAngle();
+        Vec3 end = eye.add(look.scale(range));
+        BlockHitResult hit = player.level().clip(
+                new ClipContext(eye, end,
+                        ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE, player));
+        if (hit.getType() != HitResult.Type.MISS) {
+            BlockPos pos = hit.getBlockPos();
+            // Strike on top of the hit surface.
+            return groundSnap(player, pos.above(), range);
+        }
+        // Miss: walk the ray, strike where it meets ground.
+        for (double d = 1; d <= range; d += 0.5) {
+            Vec3 point = eye.add(look.scale(d));
+            int gx = (int) Math.floor(point.x);
+            int gz = (int) Math.floor(point.z);
+            int groundY = player.level().getHeight(
+                    net.minecraft.world.level.levelgen
+                            .Heightmap.Types.MOTION_BLOCKING,
+                    gx, gz);
+            if (point.y <= groundY + 0.5) {
+                return new BlockPos(gx, groundY, gz);
+            }
+        }
+        int gx = (int) Math.floor(end.x);
+        int gz = (int) Math.floor(end.z);
+        int groundY = player.level().getHeight(
+                net.minecraft.world.level.levelgen
+                        .Heightmap.Types.MOTION_BLOCKING,
+                gx, gz);
+        return new BlockPos(gx, groundY, gz);
     }
 
     /** Block the player is looking at (or the end of the ray if air). */
@@ -123,24 +185,32 @@ public final class AbilityUtil {
     }
 
     /**
-     * Damage that counts as "your ability" for mastery gain.
+     * Damage that counts as "your ability".
      * NEVER damages the caster: your own element does nothing to you
      * (v2.0.0 - e.g. Stormborn standing in their own Tempest).
      */
     public static void hurt(ServerPlayer player, LivingEntity target, float damage) {
         if (target == player) return;
-        target.hurt(player.damageSources().magic(), damage);
+        // dev58 ECC hunt: indirectMagic carries the attacker
+        // (plain magic() has none: PvP scale, veil-break,
+        // kill credit and own-element checks never fired).
+        target.hurt(player.damageSources()
+                .indirectMagic(player, player), damage);
     }
 
     public static void particles(ServerPlayer player, ParticleOptions type,
                                  double x, double y, double z, int count, double spread) {
         if (player.level() instanceof ServerLevel level) {
-            level.sendParticles(type, x, y, z, count, spread, spread, spread, 0.05);
+            com.omni.power.Fx.burst(level, type, new net.minecraft.world.phys.Vec3(x, y, z), count, spread, 0.05);
         }
     }
 
     public static void sound(ServerPlayer player, SoundEvent sound, float volume, float pitch) {
+        // +-5% pitch variation (dev12): repeated casts never
+        // sound like the same sample stamped twice.
+        float varied = pitch * (0.95f
+                + player.getRandom().nextFloat() * 0.10f);
         player.level().playSound(null, player.blockPosition(), sound,
-                SoundSource.PLAYERS, volume, pitch);
+                SoundSource.PLAYERS, volume, varied);
     }
 }

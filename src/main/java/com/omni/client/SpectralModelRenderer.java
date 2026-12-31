@@ -7,10 +7,12 @@ import com.omni.entity.SpectralModelEntity;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import software.bernie.geckolib.core.object.Color;
+import software.bernie.geckolib.renderer.GeoEntityRenderer;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -22,10 +24,16 @@ import org.joml.Vector3f;
  * crossbow + bolts, gauntlet discs, giant ult hammer.
  * Original cuboid models (owner reference: SacriFire-style
  * spectral chart - lilac blades, violet diamond, sparkles).
+ *
+ * HAND variant (dev12 remake) is a GeckoLib geo model
+ * instead: articulated fingers, tapered palm, translucent
+ * spectral-blue texture, pose clips per move phase
+ * (summon/idle/grab/hold/slam/release). This renderer is a
+ * GeoEntityRenderer; non-hand variants keep the cuboid path.
  * CLIENT ONLY.
  */
 public class SpectralModelRenderer
-        extends EntityRenderer<SpectralModelEntity> {
+        extends GeoEntityRenderer<SpectralModelEntity> {
     private static final ResourceLocation TEXTURE = new ResourceLocation(
             "omni", "textures/entity/spectral_model.png");
     // Palette: pale lilac blade, white core, violet sigil.
@@ -41,69 +49,135 @@ public class SpectralModelRenderer
     private int cr, cg, cb, ca;
 
     public SpectralModelRenderer(EntityRendererProvider.Context context) {
-        super(context);
+        super(context, new SpectralHandGeoModel());
         shadowRadius = 0f;
     }
 
+    /** Hands: translucent emissive (texture alpha carries the
+     *  see-through soul look), fullbright so they glow at
+     *  night like every other spectral model. */
+    @Override
+    public RenderType getRenderType(SpectralModelEntity e,
+            ResourceLocation texture,
+            MultiBufferSource buffers, float partial) {
+        return RenderType.entityTranslucentEmissive(texture);
+    }
+
+    /** Fullbright: spectral constructs ignore world light
+     *  (getPackedLightCoords is final, so swap it here). */
+    @Override
+    public void actuallyRender(PoseStack pose,
+            SpectralModelEntity e,
+            software.bernie.geckolib.cache.object.BakedGeoModel model,
+            RenderType renderType, MultiBufferSource buffers,
+            VertexConsumer vc, boolean isReRender, float partial,
+            int packedLight, int packedOverlay,
+            float red, float green, float blue, float alpha) {
+        super.actuallyRender(pose, e, model, renderType, buffers,
+                vc, isReRender, partial, LightTexture.FULL_BRIGHT,
+                packedOverlay, red, green, blue, alpha);
+    }
+
+    /** Slow alpha breathing on top of the texture alpha -
+     *  spectral, not solid. Capped subtle (0.86..0.96). */
+    @Override
+    public Color getRenderColor(SpectralModelEntity e,
+            float partial, int packedLight) {
+        float t = e.tickCount + partial;
+        float a = 0.91f + 0.05f * (float) Math.sin(t * 0.11f);
+        return Color.ofRGBA(1f, 1f, 1f, a);
+    }
+
+    /** GeckoLib applies yaw; add the hand pitch on top.
+     *  Entity XRot for HAND = finger tilt, positive tilts
+     *  the fingers forward/down toward the aim (model palm
+     *  faces -Z, so that is a negative X rotation). Pitch is
+     *  frame-interpolated - no 20Hz stepping. */
+    @Override
+    protected void applyRotations(SpectralModelEntity e,
+            PoseStack pose, float ageInTicks, float yaw,
+            float partial) {
+        super.applyRotations(e, pose, ageInTicks, yaw, partial);
+        float pitch = Mth.lerp(partial, e.xRotO, e.getXRot());
+        pose.mulPose(Axis.XP.rotationDegrees(-pitch));
+    }
+
+    private static final ResourceLocation HAND_TEXTURE =
+            new ResourceLocation("omni",
+                    "textures/entity/spectral_hand.png");
+
     @Override
     public ResourceLocation getTextureLocation(SpectralModelEntity e) {
-        return TEXTURE;
+        // Must match SpectralHandGeoModel for the geo path.
+        return e.variant() == SpectralModelEntity.HAND
+                ? HAND_TEXTURE : TEXTURE;
     }
 
     @Override
     public void render(SpectralModelEntity e, float yaw, float partial,
                        PoseStack pose, MultiBufferSource buffers,
                        int light) {
+        if (e.variant() == SpectralModelEntity.HAND) {
+            // GeckoLib path: scale from spawn size magnitude,
+            // pose clip from the synced phase. Position/yaw
+            // arrive frame-interpolated from the dispatcher;
+            // SpectralArsenal eases the server-side follow.
+            float hs = Math.abs(e.size());
+            this.scaleWidth = hs;
+            this.scaleHeight = hs;
+            super.render(e, yaw, partial, pose, buffers, light);
+            return;
+        }
         pose.pushPose();
         VertexConsumer vc = buffers.getBuffer(
                 RenderType.entityTranslucentEmissive(TEXTURE));
         float t = e.tickCount + partial;
         float s = Math.abs(e.size());
+        float pitch = Mth.lerp(partial, e.xRotO, e.getXRot());
         pose.scale(s, s, s);
         switch (e.variant()) {
             case SpectralModelEntity.SPEAR, SpectralModelEntity.BOLT -> {
                 // Tip is +Z: YP(-yaw) then XP(+pitch) aligns
                 // tip exactly with velocity direction.
-                pose.mulPose(Axis.YP.rotationDegrees(-e.getYRot()));
-                pose.mulPose(Axis.XP.rotationDegrees(e.getXRot()));
+                pose.mulPose(Axis.YP.rotationDegrees(-yaw));
+                pose.mulPose(Axis.XP.rotationDegrees(pitch));
                 if (e.variant() == SpectralModelEntity.SPEAR) spear(pose, vc);
                 else bolt(pose, vc);
             }
             case SpectralModelEntity.CHAKRAM -> {
-                pose.mulPose(Axis.YP.rotationDegrees(-e.getYRot()));
+                pose.mulPose(Axis.YP.rotationDegrees(-yaw));
                 pose.mulPose(Axis.ZP.rotationDegrees(t * 28f));
                 chakram(pose, vc);
             }
-            case SpectralModelEntity.HAND -> {
-                pose.mulPose(Axis.YP.rotationDegrees(-e.getYRot()));
-                pose.mulPose(Axis.XP.rotationDegrees(e.getXRot()));
-                spectralHand(pose, vc, t, e.size() < 0 ? -1 : 1);
-            }
             case SpectralModelEntity.GAUNTLET -> {
-                pose.mulPose(Axis.YP.rotationDegrees(-e.getYRot()));
+                pose.mulPose(Axis.YP.rotationDegrees(-yaw));
                 gauntlet(pose, vc, t);
             }
             case SpectralModelEntity.CROSSBOW -> {
-                pose.mulPose(Axis.YP.rotationDegrees(-e.getYRot()));
-                pose.mulPose(Axis.XP.rotationDegrees(e.getXRot()));
+                pose.mulPose(Axis.YP.rotationDegrees(-yaw));
+                pose.mulPose(Axis.XP.rotationDegrees(pitch));
                 crossbow(pose, vc);
             }
             case SpectralModelEntity.HAMMER -> {
-                pose.mulPose(Axis.YP.rotationDegrees(-e.getYRot()));
-                pose.mulPose(Axis.XP.rotationDegrees(e.getXRot()));
+                pose.mulPose(Axis.YP.rotationDegrees(-yaw));
+                pose.mulPose(Axis.XP.rotationDegrees(pitch));
                 hammer(pose, vc);
             }
             default -> { // SWORD passive: gentle sway + bob
-                pose.mulPose(Axis.YP.rotationDegrees(-e.getYRot()));
+                pose.mulPose(Axis.YP.rotationDegrees(-yaw));
                 pose.translate(0, Math.sin(t * 0.12f) * 0.06f, 0);
                 pose.mulPose(Axis.ZP.rotationDegrees(
                         (float) Math.sin(t * 0.09f) * 5f));
-                pose.mulPose(Axis.XP.rotationDegrees(e.getXRot()));
+                pose.mulPose(Axis.XP.rotationDegrees(pitch));
                 sword(pose, vc);
             }
         }
         pose.popPose();
-        super.render(e, yaw, partial, pose, buffers, light);
+        // Do NOT call super.render here: GeoEntityRenderer
+        // would draw the Spectral Hand geo model on every
+        // variant, which made a giant detached hand float
+        // over the spear/chakrams/crossbow/hammer/sword.
+        // Non-hand variants are cuboid-only above.
     }
 
     /** Wavy oversized blade up +Y, ornate guard, diamond pommel. */
@@ -232,55 +306,6 @@ public class SpectralModelRenderer
         cube(pose, vc, 0, 0.18f, 0, 0.52f, 0.34f, 0.52f, VIOLET, 220);
         rotCube(pose, vc, 0, -2.25f, 0, 0.44f, 0.44f, 0.20f, 45f,
                 VIOLET, 235);
-    }
-
-    /**
-     * Big spectral hand (v3.5.0 slot 3): gradient lilac palm,
-     * white finger edges, gold knuckle sigils + wrist ring.
-     * Fingers point +Z (forward), thumb mirrored by side.
-     */
-    private void spectralHand(PoseStack pose, VertexConsumer vc,
-                              float t, int side) {
-        float curl = 0.5f + 0.5f * (float) Math.sin(t * 0.18f);
-        // Palm: layered gradient slabs.
-        cube(pose, vc, 0, 0, 0, 0.95f, 1.05f, 0.42f, INDIGO, 190);
-        cube(pose, vc, 0, 0.05f, 0.10f, 0.82f, 0.92f, 0.30f, VIOLET, 200);
-        cube(pose, vc, 0, 0.10f, 0.22f, 0.66f, 0.76f, 0.16f, LILAC, 205);
-        rotCube(pose, vc, 0, 0.08f, 0.34f, 0.34f, 0.34f, 0.06f, 45f,
-                GOLD, 245);
-        rotCube(pose, vc, 0, 0.08f, 0.38f, 0.18f, 0.18f, 0.05f, 45f,
-                PALE, 250);
-        // Four fingers: 3 segments each, slight curl.
-        for (int f = 0; f < 4; f++) {
-            float fx = -0.36f + f * 0.24f;
-            float len = (f == 1 || f == 2) ? 0.95f : 0.78f;
-            for (int seg = 0; seg < 3; seg++) {
-                float z = 0.38f + seg * len * 0.30f;
-                float y = 0.42f - seg * seg * 0.055f * curl;
-                float w = 0.20f - seg * 0.035f;
-                cube(pose, vc, fx, y, z, w, w, len * 0.34f,
-                        seg == 2 ? PALE : (seg == 1 ? LILAC : ROSE),
-                        215);
-            }
-            // Gold knuckle stud.
-            rotCube(pose, vc, fx, 0.48f, 0.30f, 0.13f, 0.13f, 0.06f,
-                    45f, GOLD, 240);
-        }
-        // Thumb on inner side, angled.
-        for (int seg = 0; seg < 2; seg++) {
-            cube(pose, vc, side * (0.55f + seg * 0.16f),
-                    -0.05f + seg * 0.16f, 0.28f + seg * 0.22f,
-                    0.20f, 0.20f, 0.42f, seg == 1 ? PALE : LILAC, 215);
-        }
-        // Wrist: violet cuff + gold ring + trailing wisps.
-        cube(pose, vc, 0, -0.68f, -0.05f, 0.72f, 0.34f, 0.52f,
-                DEEP, 205);
-        cube(pose, vc, 0, -0.50f, -0.02f, 0.82f, 0.12f, 0.58f,
-                GOLD, 230);
-        for (int i = 0; i < 3; i++) {
-            cube(pose, vc, -0.24f + i * 0.24f, -1.02f - i * 0.10f,
-                    -0.12f, 0.16f, 0.42f, 0.16f, ROSE, 150);
-        }
     }
 
     // ---- cuboid helpers (translucent, fullbright) ----

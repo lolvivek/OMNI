@@ -1,5 +1,7 @@
 package com.omni.power.impl;
 
+import com.omni.registry.ModSounds;
+
 import com.omni.entity.IceCrystalEntity;
 import com.omni.power.Ability;
 import com.omni.power.AbilityUtil;
@@ -57,17 +59,18 @@ public class FrostPower implements Power {
     @Override public net.minecraft.core.particles.ParticleOptions auraParticle() {
         return ParticleTypes.SNOWFLAKE;
     }
+    @Override public String originStory() { return "Freezing nearly stopped your heart; winter moved in instead. Passive Frostblood: cannot freeze at all, fast on ice, walk on water."; }
     @Override public String passiveName() { return "Frostblood"; }
     @Override public String passiveDescription() {
-        return "Freezing never hurts you. Speed I on ice/snow. FROSTWALKER: walk on water, it freezes under you (sneak = off).";
+        return "You cannot freeze at all: powder snow, freeze damage and freeze effects never stick. Speed I on ice/snow. FROSTWALKER: walk on water (sneak = off).";
     }
     @Override public String capstoneTitle() { return "Winter Sovereign"; }
 
     // ---- pure balance helpers (unit-tested) ----
     /** Glacial Prison duration: players break out sooner. */
-    public static int prisonTicks(boolean isPlayer, int mastery) {
+    public static int prisonTicks(boolean isPlayer, int tier) {
         if (isPlayer) return 40;              // 2s, and ice is mineable
-        return mastery >= 60 ? 100 : 80;      // 4-5s for mobs
+        return tier >= 60 ? 100 : 80;      // 4-5s for mobs
     }
     /** Frost Shard base damage (x scale): 3.5 at M0. */
     public static float shardBaseDamage() { return 5f; }
@@ -79,9 +82,22 @@ public class FrostPower implements Power {
                 Blocks.ICE.defaultBlockState());
     }
 
-    /** Chill a target: slow + freeze ticks (never the caster). */
+    /** WINTERFALL cannot freeze at all: powder snow, freeze
+     *  damage and freeze effects never stick. */
+    public static boolean cannotFreeze(LivingEntity e) {
+        if (!(e instanceof net.minecraft.server.level.ServerPlayer sp))
+            return false;
+        boolean[] frost = {false};
+        com.omni.capability.OmniCapability.get(sp).ifPresent(
+                d -> frost[0] = "frost".equals(d.powerId));
+        return frost[0];
+    }
+
+    /** Chill a target: slow + freeze ticks (never the caster,
+     *  never a WINTERFALL player). */
     private static void chill(LivingEntity target, int slowTicks,
                               int amplifier, int freezeAdd) {
+        if (cannotFreeze(target)) return;
         target.addEffect(new MobEffectInstance(
                 MobEffects.MOVEMENT_SLOWDOWN, slowTicks, amplifier));
         target.setTicksFrozen(Math.min(
@@ -109,12 +125,12 @@ public class FrostPower implements Power {
     @Override
     public List<Ability> abilities() {
         return List.of(
-            // Slot 0 - mastery 0. Real crystal model projectile.
+            // Slot 0 - tier 0. Real crystal model projectile.
             new Ability("Frost Shard", 12f, 0,
                     "Hurl a flying ice crystal that slows and chills.",
-                    CastType.POINT, (player, scale, mastery) -> {
+                    CastType.POINT, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 Vec3 from = player.getEyePosition()
                         .add(player.getLookAngle().scale(0.7));
                 Fx.flash(level, from, 0x4FC3FF, tier);
@@ -123,18 +139,17 @@ public class FrostPower implements Power {
                 IceCrystalEntity.shard(level, player, from,
                         player.getLookAngle(),
                         shardBaseDamage() * scale,
-                        (1.9f + tier * 0.09f)
-                                * AbilityUtil.dexProjectileMul(player));
+                        AbilityUtil.speedProjectileMul(player));
                 AbilityUtil.sound(player, SoundEvents.GLASS_HIT, 0.9f, 1.8f);
                 AbilityUtil.sound(player,
                         SoundEvents.AMETHYST_BLOCK_CHIME, 0.7f, 1.6f);
             }),
-            // Slot 1 - mastery 15. Dash leaving real ice underfoot.
+            // Slot 1 - tier 15. Dash leaving real ice underfoot.
             new Ability("Ice Dash", 15f, 15,
                     "Slide forward on ice that forms under your feet.",
-                    CastType.SPIN, false, (player, scale, mastery) -> {
+                    CastType.SPIN, false, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 Vec3 look = player.getLookAngle();
                 Vec3 from = player.position().add(0, 1, 0);
                 Fx.flash(level, from, 0x4FC3FF, tier);
@@ -185,9 +200,18 @@ public class FrostPower implements Power {
                                 && !UltDestruction.isProtected(state.getBlock(),
                                         state.getDestroySpeed(level, under),
                                         level.getBlockEntity(under) != null);
-                        if (water || solid) {
+                        // dev12: converting the surface is a
+                        // terrain change - gated, spawn-safe,
+                        // crash-safe via TempBlocks.
+                        if ((water || solid)
+                                && UltDestruction.terrainAllowed(
+                                        level, under.getCenter())
+                                && UltDestruction.allowedAt(
+                                        level, under)) {
                             BlockState original = state;
                             BlockPos placedAt = under;
+                            com.omni.power.TempBlocks.register(
+                                    level, under, original);
                             level.setBlock(under,
                                     Blocks.ICE.defaultBlockState(), 3);
                             Fx.burst(level, iceBits(), under.getCenter()
@@ -196,6 +220,8 @@ public class FrostPower implements Power {
                                 if (level.getBlockState(placedAt).is(Blocks.ICE)) {
                                     level.setBlock(placedAt, original, 3);
                                 }
+                                com.omni.power.TempBlocks
+                                        .unregister(level, placedAt);
                             });
                         }
                     }
@@ -207,12 +233,12 @@ public class FrostPower implements Power {
                     }
                 });
             }),
-            // Slot 2 - mastery 35. Real ice-block cage.
+            // Slot 2 - tier 35. Real ice-block cage.
             new Ability("Glacial Prison", 20f, 35,
                     "Trap your target inside real ice blocks.",
-                    CastType.PUSH, (player, scale, mastery) -> {
+                    CastType.PUSH, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 LivingEntity target = AbilityUtil.targetEntity(player, 24);
                 if (target == null) {
                     player.displayClientMessage(Component.literal(
@@ -220,14 +246,14 @@ public class FrostPower implements Power {
                             .withStyle(ChatFormatting.AQUA), true);
                     com.omni.event.OmniLogic.refundLastCost(player);
                     AbilityUtil.sound(player,
-                            SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.6f);
+                            ModSounds.POWER_DENY.get(), 0.6f, 0.6f);
                     return;
                 }
                 boolean isPlayer = target instanceof Player;
                 boolean boss = target.getType() == EntityType.WARDEN
                         || target.getType() == EntityType.ENDER_DRAGON
                         || target.getType() == EntityType.WITHER;
-                int ticks = prisonTicks(isPlayer, mastery);
+                int ticks = prisonTicks(isPlayer, powerTier);
                 Vec3 center = target.position();
                 Fx.flash(level, center.add(0, 1, 0), 0x4FC3FF, tier);
                 Fx.expandingRing(level, Fx.dust(0x9BE7FF, 1.7f),
@@ -245,18 +271,28 @@ public class FrostPower implements Power {
                 }
                 // Cage: 3x3 ice ring, 2 high, ice cap. Target stands
                 // in the air column (no suffocation), cannot walk or
-                // jump out. Only replaces air/replaceable blocks.
+                // jump out. Air cells only. QA dev12: a solid cage
+                // is a terrain change, so it takes the full gate
+                // (mobGriefing + ultBlockDestruction config +
+                // spawn, like Giant Tree placement) plus the
+                // per-block spawn check in placeIce. Gated = no
+                // cage, but the chill/DoT below still land
+                // (docs/DESTRUCTION.md gate rule: effects land,
+                // terrain does not change - same as a boss cage).
                 BlockPos base = target.blockPosition();
                 List<BlockPos> placed = new ArrayList<>();
-                for (int dx = -1; dx <= 1; dx++) {
-                    for (int dz = -1; dz <= 1; dz++) {
-                        if (dx == 0 && dz == 0) continue;
-                        for (int dy = 0; dy <= 1; dy++) {
-                            placeIce(level, base.offset(dx, dy, dz), placed);
+                if (UltDestruction.terrainAllowed(level, center)) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        for (int dz = -1; dz <= 1; dz++) {
+                            if (dx == 0 && dz == 0) continue;
+                            for (int dy = 0; dy <= 1; dy++) {
+                                placeIce(level,
+                                        base.offset(dx, dy, dz), placed);
+                            }
                         }
                     }
+                    placeIce(level, base.above(2), placed);
                 }
-                placeIce(level, base.above(2), placed);
                 // Small damage over time + deep freeze while caged.
                 int pulses = Math.max(1, ticks / 20);
                 Fx.repeat(level, 20, pulses, step -> {
@@ -276,17 +312,19 @@ public class FrostPower implements Power {
                             Fx.burst(level, iceBits(), pos.getCenter(),
                                     6, 0.35, 0.08);
                         }
+                        com.omni.power.TempBlocks
+                                .unregister(level, pos);
                     }
                     Fx.soundAt(level, center, SoundEvents.GLASS_BREAK,
                             0.9f, 1.3f);
                 });
             }),
-            // Slot 3 - mastery 60. Spike models erupt in a line.
+            // Slot 3 - tier 60. Spike models erupt in a line.
             new Ability("Ice Spikes", 30f, 60,
                     "Ice spikes burst from the ground in front of you.",
-                    CastType.SLAM, (player, scale, mastery) -> {
+                    CastType.SLAM, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 Vec3 look = player.getLookAngle();
                 Vec3 dir = new Vec3(look.x, 0, look.z);
                 if (dir.lengthSqr() < 0.001) dir = new Vec3(0, 0, 1);
@@ -313,6 +351,16 @@ public class FrostPower implements Power {
                         IceCrystalEntity.spike(level,
                                 new Vec3(at.x, gy, at.z), height,
                                 tilt, yaw, 52);
+                        // The spike pierces the ground at its
+                        // own base (dev12): narrow, hardness-
+                        // capped hole, far weaker than the
+                        // Absolute Zero ring. Gated/recorded
+                        // inside UltDestruction.
+                        UltDestruction.burstPoints(level,
+                                List.of(new Vec3(at.x, gy - 0.3,
+                                        at.z)),
+                                UltDestruction.ICE_SPIKE_SMALL,
+                                0x4FC3FF); // cap 10/spike, 7 spikes
                         Vec3 center = new Vec3(at.x, gy + 0.4, at.z);
                         Fx.burst(level, iceBits(), center,
                                 Fx.n(26, tier), 0.55, 0.16);
@@ -340,13 +388,13 @@ public class FrostPower implements Power {
                     });
                 }
             }),
-            // Slot 4 - mastery 85. ULT: blizzard + frozen ground +
+            // Slot 4 - tier 85. ULT: blizzard + frozen ground +
             // spike ring + block destruction.
             new Ability("Absolute Zero", 40f, 85,
                     "A blizzard freezes everything; spikes pierce the ground, cold shatters fragile blocks.",
-                    CastType.CHARGE, (player, scale, mastery) -> {
+                    CastType.CHARGE, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 Fx.charge(player, ParticleTypes.SNOWFLAKE,
                         Fx.dust(0x4FC3FF, 1.8f), 9, 3.4 * Fx.sizeMul(tier));
                 AbilityUtil.sound(player,
@@ -355,7 +403,7 @@ public class FrostPower implements Power {
                     if (!player.isAlive()) return;
                     Vec3 center = player.position();
                     double radius = 7.0 * Fx.sizeMul(tier)
-                            * (mastery >= 100 ? 1.2 : 1.0);
+                            * 1.2;
                     // LOGICAL destruction (v3.0.0, owner feedback:
                     // centre crater was illogical for a freezing
                     // attack). NO explosion, NO centre hole.
@@ -395,13 +443,16 @@ public class FrostPower implements Power {
                             // a narrow hole at its own base only.
                             UltDestruction.burstPoints(level,
                                     List.of(new Vec3(at.x, gy - 0.3, at.z)),
-                                    UltDestruction.FROST_SPIKE, 0x4FC3FF);
+                                    UltDestruction.FROST_SPIKE, 0x4FC3FF,
+                                    UltDestruction
+                                            .FROST_BURST_TOTAL_CAP);
                             Fx.burst(level, iceBits(),
                                     new Vec3(at.x, gy + 0.4, at.z),
                                     Fx.n(18, tier), 0.5, 0.14);
                         });
                     }
-                    freezeGround(level, center, radius);
+                    UltDestruction.freezeSurface(level, center,
+                            radius, 160);
                     // Blizzard pulses: heavy chill + damage over 4s.
                     float pulseDamage = ultBaseDamage() * scale / 4f;
                     Fx.repeat(level, 20, 4, step -> {
@@ -430,45 +481,16 @@ public class FrostPower implements Power {
     private static void placeIce(ServerLevel level, BlockPos pos,
                                  List<BlockPos> placed) {
         BlockState state = level.getBlockState(pos);
-        if (state.isAir() || state.canBeReplaced()) {
+        // Air only (dev12): the cage never eats plants,
+        // water or snow that happened to be replaceable,
+        // and never crosses into spawn protection (QA
+        // dev12 per-block check; centre gate at the cast).
+        if (state.isAir()
+                && UltDestruction.allowedAt(level, pos)) {
+            com.omni.power.TempBlocks.register(level, pos, state);
             level.setBlock(pos, Blocks.ICE.defaultBlockState(), 3);
             placed.add(pos);
             Fx.burst(level, iceBits(), pos.getCenter(), 5, 0.35, 0.07);
-        }
-    }
-
-    /**
-     * Freeze the ground in the ult radius: water surface -> ice,
-     * solid ground gets a snow layer. Capped scan, protected
-     * blocks untouched, snow/ice are harmless to leave behind.
-     */
-    private static void freezeGround(ServerLevel level, Vec3 center,
-                                     double radius) {
-        int r = (int) Math.ceil(radius);
-        int changed = 0;
-        for (int dx = -r; dx <= r && changed < 160; dx++) {
-            for (int dz = -r; dz <= r && changed < 160; dz++) {
-                if (dx * dx + dz * dz > radius * radius) continue;
-                double x = center.x + dx, z = center.z + dz;
-                double gy = groundY(level, x, z, center.y);
-                BlockPos top = BlockPos.containing(x, gy - 0.5, z);
-                BlockState state = level.getBlockState(top);
-                BlockPos above = top.above();
-                if (state.is(Blocks.WATER)
-                        && level.getBlockState(above).isAir()) {
-                    level.setBlock(top, Blocks.ICE.defaultBlockState(), 3);
-                    changed++;
-                } else if (!state.isAir()
-                        && level.getBlockState(above).isAir()
-                        && !state.is(Blocks.ICE)
-                        && !state.is(Blocks.SNOW)
-                        && !UltDestruction.isProtected(state.getBlock(),
-                                state.getDestroySpeed(level, top),
-                                level.getBlockEntity(top) != null)) {
-                    level.setBlock(above, Blocks.SNOW.defaultBlockState(), 3);
-                    changed++;
-                }
-            }
         }
     }
 }

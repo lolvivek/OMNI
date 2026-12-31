@@ -1,5 +1,8 @@
 # Omni balance (v3.5.0 balance pass: cooldowns, stat distribution)
 
+> **dev26 supersedes mastery references below:** mastery system removed — all abilities/passives/ult unlocked at full scaling when a power is gained; no mastery XP/gates/command/config. Historical numbers kept for reference.
+
+
 ## Scaling formula
 
 ```
@@ -42,12 +45,12 @@ Warden/Wither/Ender Dragon/Elder Guardian +2 each (8),
 repeat boss +1, boss total capped 20. Total 91 at
 Lv50/M85/first-bosses, 105 maxed.
 Stats: Health +1 HP/pt, Stamina +2 max +0.02 regen/pt,
-Regen +2% heal & stamina regen/pt, Power +1% damage/pt.
+HP-recovery +2% heal & stamina regen/pt, Power +1% damage/pt.
 Hard cap 30/stat, soft cap after 20 = half value
 (effective 25 at 30). Free respec (K button confirm or
 /omni respec confirm). Retro migration on login once:
 grant = earned − spent − unspent.
-Hold-heal: budget healAmount(level)×Regen mul over 5s
+Hold-heal: budget healAmount(level)×HP mul over 5s
 holding, stamina 30 proportional, release = stop + 0.5s
 lockout, full use = 3s cooldown, damage halves rate.
 
@@ -63,7 +66,7 @@ lockout, full use = 3s cooldown, damage halves rate.
 | Storm | Lightning Strike | M0 | 20 | 2.5 + bolt 5 | 6.8 | 10.1 | vanilla bolt is fixed 5 |
 | Storm | Thunder Weapon Throw | M15 | 25 | clamp(4+0.9×weapon dmg, 5, 13) | by scale | by scale | throws HELD main-hand stack (same stack/enchants return, durability -2 never breaks; empty hand = summoned thunder axe); recall free; smashes breakable blocks incl. obsidian (never bedrock/containers/portals; spawn/config/mobGriefing; no drops; cap 420); returns after death/unload, floats if inv full; PvP 60% |
 | Storm | Chain Lightning | M35 | 30 | 6.5 | 7.4 | 13.2 | −20% per jump, 4–7 targets |
-| Storm | Thunder Dash | M60 | 35 | 5 | 6.7 | 10.2 | dash-through AoE |
+| Storm | Storm Fly | M60 | 20 + drain | — | — | — | 12s flight: launch to ~8-block hover, Sprint surge toward aim (aim up climbs), Sneak descend/land, recast ends; drain hover 2.5/s surge 5/s brake 1.5/s (regen paused), no damage, no fall damage flying/landing; Normal+Battle |
 | Storm | Tempest | M85 | 55 | 4 + bolts | 6.6 + bolts | 8.1 + bolts | ult, area storm |
 
 Connection passives (v3.0.0, no stamina cost, one per player):
@@ -93,10 +96,10 @@ occupied (no push-out, no suffocation).
 | Frost | Glacial Prison | M35 | 35 | 1.1/s DoT | ~4.4 total | ~8.9 total | real ice cage, mob 4-5s / player 2s (mineable), bosses chill-only |
 | Frost | Ice Spikes | M60 | 40 | 6.5 | 8.8 | 13.2 | spike models in a line, launch + chill, once per enemy |
 | Frost | Absolute Zero | M85 | 55 | 7.6 total | 12.5 | 15.5 | ult blizzard 4 pulses, frozen ground, spike ring; LOGICAL destruction: spike-base holes + fragile shatter, NO centre crater |
-| Wood | Wood Whip | M0 | 15 + drain 3/s grab, 5/s grapple (miss 0) | throw 3 + poison | ~5 | ~7.5 | HOLD grab/carry, release throw; sneak+hold grapple swing; player break-free 2.5s, boss resist |
+| Wood | Wood Whip | M0 | 12, no CD (slot 1) + drain 3/s grab, 5/s pull, 8/s boost (miss 0) | throw 3 + poison | ~5 | ~7.5 | HOLD grab/carry range 24->32 mastery, release throw, player break-free 2.5s, boss resist; sneak+hold vine latches block/mob range 32->48 and PULLS caster to it, controlled tune 1.35->1.70 blocks/tick cruise (PvP player-anchor x0.6 = 0.81->1.02, hard cap 2.0, accel 0.18/tick, tangential swing damped x0.80/tick, taper 0.30+0.16/block, arrival braking decel 0.34 + radial cap 0.35), W boost x1.15, S brake x0.40, A/D steer 0.22, arrival/release keep momentum (dev9, was pendulum latch 24->40, then 1.75->2.20 too swingy) |
 | Wood | Root Trap | M15 | 30 on hit, 0 on miss (2s cd) | 2.2 + drain 0.45/0.5s, 50% lifesteal cap 8 | ~6 total | ~11 total | roots pin + drain HP to caster, mob 4.5-5.5s / player 2.5s, boss slow + 35% drain, PvP scaled |
 | Wood | Poison Bloom | M35 | 35 (sneak 3 blooms +25) | 1.25/pulse x6 + poison | ~7.5 total | ~12 total | hanging bell flower, spore drip cloud r4.6, small particles |
-| Wood | Wood Build | M60 | 4/piece | - | - | - | PERMANENT 10 pieces block/wall/ramp/floor/roof/stairs/door/window/pillar/bridge, cast places instantly, DOUBLE-SNEAK cycles piece, ghost preview, cap 256 config, sneak+attack dismantle half refund, stamina 1-12 by size |
+| Wood | Wood Build | M60 | 4/piece | - | - | - | PERMANENT 10 pieces block/wall/ramp/floor/roof/stairs/door/window/pillar/bridge, cast places instantly, DOUBLE-SNEAK cycles piece, ghost preview, cap 256 config, sneak+attack dismantle half refund, K-menu 'Clear my builds' (HEARTWOOD only, own pieces within 32 blocks, two-click confirm, half refund, protocol 20), stamina 1-12 by size |
 | Wood | Giant Tree | M85 | 55 | 7.6 total | 12.5 | 15.5 | ult tree grows, roots grab+poison, heal caster/allies 1.5HP/pulse; LOGICAL destruction at trunk/root burst points only; tree decays cleanly |
 | The Warden | Super Punch | M0 | 18 | 6 + knockback | by scale | by scale | melee cone, own punch cd |
 | The Warden | Carry | M15 | 25 | throw 5 | by scale | by scale | grab/carry/throw, player break-free |
@@ -137,7 +140,7 @@ Tank: hits hard, takes low damage, **but pays for it**:
 | Death-save | lethal hit reverts you at 4 hearts instead of dying | Weakness II + slowness **90s**, Battle locked, once per transformation |
 | Normal Mode | weak Punch 3 dmg (3s cd), weak Boom 3 dmg (10s cd) | abilities 2/3/4 locked |
 
-Not vanilla Warden damage (30) - deliberately player-balanced.
+dev61 owner: form IS near vanilla Warden (wiki 500HP/30 melee): ~200 HP, punch/attack fist ~30, shield disable 5s, sonic armor-pierce, KB immune; killable via blind/slow/stamina drain/death-save.
 Awakening (v2.8.0): near-death in the deep dark / by sonic
 boom can awaken The Warden - see Awakening table below.
 
@@ -324,7 +327,7 @@ Storm Lightning Strike 4/10 ground-snap; Thunder Weapon Throw
 everything breakable incl obsidian/containers - contents drop,
 block drops nothing; only hardness<0 stays; gated only by config
 ultDestruction + spawn protection, NOT mobGriefing), recall free;
-Chain Lightning 14/20; Thunder Dash 28/30; Tempest 120/40.
+Chain Lightning 14/20; Storm Fly 18/20+drain (12s flight); Tempest 120/40.
 Void Blink 3/15; Shadow Veil 15/15; Phase Strike 14/20;
 Void Rift 28/30 ground-snap; Void Grasp 120/40.
 Stone Seismic Slam 4/10; Stone Skin 15/15; Earth Wall 14/20;
@@ -342,13 +345,13 @@ held 20s/5 bolts charge-scaled, bolt sticks 5.5s; Spectral Hammer
 120/40 aim clamped range 14 / height +14, ground-snaps, air-slam
 if no ground - never disappears.
 
-Stats: 110 total = awakening +4, +2/level levels 2-50 (98, banked
-highest level, gated by mastery tranches cap 15@M0 25@M20 35@M40
-45@M60 50@M75), +2 at M25/50/75/100 (8). Hard cap 40/stat, tiers
-1-20 full, 21-35 ~68%, 36-40 ~35%. Health +0.90/0.65/0.35 HP/pt
-(max +29.5); Stamina +2.5/1.75/1.0 max (base 100) + small regen;
-Regen +0.050/0.035/0.020 HP/s (50% in combat) + stamina regen %
-+ heal %; Power +1.3/0.8/0.4% ability damage (max +40%).
+Stats (dev12 universal 5): 110 total = awakening +4, +2/level
+levels 2-50 (98, banked highest level, gated by mastery
+tranches cap 15@M0 25@M20 35@M40 45@M60 50@M75), +2 at
+M25/50/75/100 (8). Strength/Speed/Stamina/Power cap 50,
+HP cap 80; tiers 1-20 full, 21-35 ~68%, 36-50 ~35%
+(HP tiers doubled 1-40/41-70/71-80 at half rate).
+See the dev12 stat table below.
 Battle HP: base 62 awakened + level (cap +4) + mastery (cap +4)
 + health stat = max 99.5; no-health endgame 70. Normal vanilla-ish.
 Heal hold-H: budget min(12, 2+0.2*peakLevel) x healMul over 5s,
@@ -362,30 +365,45 @@ Lv30/M40. Soul Sword: double-sneak toggle (no Y key), 40s duration,
 throw/catch right-arm only per owner reference.
 
 
-## v3.6.0 Souls-like 6 stats + slot 1 no cooldown (supersedes stat/cooldown notes above)
+## dev12 universal 5 stats + slot 1 no cooldown (supersedes stat notes above)
 
 110 total points unchanged (awakening +4, +2/level 2-50 gated
-by mastery, +2 at M25/50/75/100). Hard cap 40/stat, soft tiers
-1-20 full / 21-35 ~68% / 36-40 ~35%. 110 points cannot max
-all 6 (240 cap) - builds must choose. Migration: old
-Health->Vigor, Stamina->Endurance, Power->Power, Regen->Regen
-(points kept), Strength/Dexterity start 0. Respec refunds all.
+by mastery, +2 at M25/50/75/100). Five stats only:
+**Strength, Speed, Stamina, Power, HP**. Caps 50 each,
+HP 80 (HP replaces two old 40-cap health stats, so a maxed
+old build migrates with no loss). Soft tiers 1-20 full /
+21-35 ~68% / 36-50 ~35%; HP tiers are doubled
+(1-40 / 41-70 / 71-80) at half rate per effect, so HP 80 =
+the old combined max of both health effects and HP 40 =
+an old 20+20 split, exactly. 110 points cannot max all 5
+(280 cap total) - builds must choose. Per-point rates for
+the first 40 points are the old rates, so migrated
+Strength/Speed/Stamina/Power builds keep their effects;
+points 41-50 continue at the low tier rate.
 
-| Stat | Per point (tier1/2/3) | Max (40) |
+Migration (NBT statSchema 2, once, idempotent): HP = old
+max-HP points + old HP-recovery points combined;
+Stamina/Strength/Power keep their points; Speed = old
+speed points. Spent + unspent total preserved exactly;
+over-cap values refund the excess to the pool. Respec and
+K [-]/undo refund point-for-point. Packet ids:
+0 Strength, 1 Speed, 2 Stamina, 3 Power, 4 HP add;
+10-14 refund; 9 respec (protocol 25).
+
+| Stat | Per point (tier1/2/3) | Max |
 |---|---|---|
-| Vigor | +0.90/0.65/0.35 HP | +29.5 HP |
-| Endurance | +2.5/1.75/1.0 max stamina, stamina regen 4->~6.9/s, knockback resist +0.002/0.0014/0.0008 | 181 stamina |
-| Strength | +1.3/0.8/0.4% melee, thrown weapon, boulder, Spectral Hands; knockback +0.010/0.007/0.004 | +40% (Power parity) |
-| Dexterity | +0.65/0.4/0.2% move/attack/projectile speed; -0.5/0.3/0.15% cooldowns + cast lockout | +20% speed, -15% cooldown |
-| Power | +1.3/0.8/0.4% ability damage, heal at half rate | +40% ability, +20% heal |
-| Regen | +0.050/0.035/0.020 HP/s (50% in combat), heal channel rate | ~1.63 HP/s out of combat |
+| Strength | +1.3/0.8/0.4% melee, thrown weapon, boulder, Spectral Hands; knockback +0.010/0.007/0.004 | +44% at 50 (+40% at 40) |
+| Speed | +0.65/0.4/0.2% move/attack/projectile speed; -0.5/0.3/0.15% cooldowns + cast lockout | +22% speed, -16.75% cooldown at 50 |
+| Stamina | +2.5/1.75/1.0 max stamina, stamina recovery 4->~7.2/s, knockback resist +0.002/0.0014/0.0008 | 191 stamina at 50 (181 at 40) |
+| Power | +1.3/0.8/0.4% ability damage, heal at half rate | +44% ability, +22% heal at 50 |
+| HP | +0.45/0.325/0.175 max HP and +0.025/0.0175/0.010 HP/s recovery (50% in combat), heal channel rate | +29.5 HP, ~1.63 HP/s at 80 |
 
 Slot 1 (first move, all 8 powers): NO cooldown, no HUD veil.
 Limiter = stamina cost 12 (was 10) + cast animation lockout
-(~10-14 ticks, Dexterity -15% max). Burst ~8 casts from full
-181 stamina, sustained ~1 cast/1.7s at max regen - no
+(~10-14 ticks, Speed -16.75% max). Burst ~8 casts from full
+191 stamina, sustained ~1 cast/1.7s at max recovery - no
 infinite DPS. Other slots: Utility 15s, Mid 14s, Strong 28s,
-Ult 120s (Dexterity shaves up to 15%).
+Ult 120s (Speed shaves up to 16.75%).
 
 Giant Tree domain (v3.6.0): radius 14, grab max 12 (3s mobs /
 1.75s players / boss slow-only), drain lifesteal cap 10 total.
@@ -396,3 +414,16 @@ poison/slow; branch strike 8 dmg every 2s highest-HP enemy,
 max 2 hits/target. Single-target ult total cap ~27 over 20s
 (drain ~3 + spore 7 + branch 16) + collapse slam 6xscale if
 recast. Fire burns tree = domain ends. CD 120s, stamina 40.
+
+## Per-move logical destruction (dev12)
+
+Full table (every power move + ARCHEART feature, input,
+destruction shape, gates, repair): **docs/DESTRUCTION.md**.
+Non-ult terrain is surface-only and material-logical (fire
+ignites/scorches, ice freezes/pierces, lightning scorches
+strike/chain points, rock spoke-cracks, roots crack soft
+ground, void/soul wither fragile surface); ults strongest,
+Meteor Fist 560 ceiling, multi-impact casts share one
+budget (Void 420, Tempest 320). Thunder Weapon + Spectral
+Hands remain owner full-destruction exceptions (config +
+spawn gated, not mobGriefing).

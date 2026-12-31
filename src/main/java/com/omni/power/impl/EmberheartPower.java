@@ -24,21 +24,22 @@ public class EmberheartPower implements Power {
     @Override public net.minecraft.core.particles.ParticleOptions auraParticle() {
         return ParticleTypes.SMALL_FLAME;
     }
+    @Override public String originStory() { return "Fire nearly took you; your heart refused to go out. Passive Ember Blood: fire cannot hurt you, aimed fire burns, hold raw food to cook it in hand."; }
     @Override public String passiveName() { return "Ember Blood"; }
     @Override public String passiveDescription() {
-        return "Permanent fire resistance. Fire attacks ignite flammable blocks. Sneak+right-click furnace/campfire/candle/fire: light it, or extinguish if already lit. Double-sneak stops furnace connection.";
+        return "Permanent fire resistance. Hold raw food + hold right-click: cooks one in hand. Hold stick: makes a torch. Fire attacks ignite the aimed target/block. Sneak+right-click furnace/campfire/candle: light it. Aim at fire (block or burning entity) + sneak: extinguish it. Double-sneak stops furnace connection.";
     }
     @Override public String capstoneTitle() { return "Phoenix Sovereign"; }
 
     @Override
     public List<Ability> abilities() {
         return List.of(
-            // Slot 0 - mastery 0. FIREBALL (v3.5.0, replaces
+            // Slot 0 - tier 0. FIREBALL (v3.5.0, replaces
             // Flame Bolt): one BIG fireball thrown overhand,
             // fat flame trail, small explosion + ignite on hit.
-            new Ability("Fireball", 12f, 0, "Hurl a big fireball: explodes and ignites flammable blocks.", CastType.PUSH, (player, scale, mastery) -> {
+            new Ability("Fireball", 12f, 0, "Hurl a big fireball: explodes and ignites flammable blocks.", CastType.PUSH, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 AbilityUtil.sound(player, SoundEvents.BLAZE_SHOOT, 1.0f, 0.75f);
                 AbilityUtil.sound(player, SoundEvents.FIRECHARGE_USE, 0.9f, 0.9f);
                 Vec3 hand = player.getEyePosition()
@@ -48,7 +49,7 @@ public class EmberheartPower implements Power {
                 Fx.burst(level, Fx.dust(0xFFB347, 2.2f), hand,
                         Fx.n(8, tier), 0.3, 0.04);
                 Fx.projectile(player, ParticleTypes.FLAME, ParticleTypes.LARGE_SMOKE,
-                        Fx.dust(0xFF8C1A, 2.4f), 1.55 * AbilityUtil.dexProjectileMul(player), 30, Fx.n(22, tier), (pos, hit) -> {
+                        Fx.dust(0xFF8C1A, 2.4f), 2.3 * AbilityUtil.speedProjectileMul(player), 64, Fx.n(22, tier), (pos, hit) -> {
                     // Small explosion: particle spread, NO flash.
                     Fx.burst(level, ParticleTypes.FLAME, pos, Fx.n(55, tier), 0.9, 0.16);
                     Fx.burst(level, ParticleTypes.LAVA, pos, Fx.n(18, tier), 0.7, 0.10);
@@ -73,15 +74,19 @@ public class EmberheartPower implements Power {
                             e.hurtMarked = true;
                         }
                     }
+                    // dev44: the aimed target/block MUST
+                    // burn, then the splash ignites around.
+                    com.omni.power.EmberFire.igniteAimed(
+                            level, player, pos, hit);
                     com.omni.power.EmberFire.igniteAround(
                             level, player, pos, 3.4);
                 });
             }),
-            // Slot 1 - mastery 15. Dash with afterimage silhouettes and a
+            // Slot 1 - tier 15. Dash with afterimage silhouettes and a
             // thick ember trail, FOV kick so it feels fast.
-            new Ability("Ember Dash", 15f, 15, "Dash forward in a burst of embers.", CastType.SPIN, false, (player, scale, mastery) -> {
+            new Ability("Ember Dash", 15f, 15, "Dash forward in a burst of embers.", CastType.SPIN, false, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 Vec3 look = player.getLookAngle();
                 Vec3 from = player.position().add(0, 1, 0);
                 Fx.flash(level, from, 0xFF6A00, tier);
@@ -111,17 +116,17 @@ public class EmberheartPower implements Power {
                 AbilityUtil.sound(player, SoundEvents.FIRECHARGE_USE, 1.0f, 1.3f);
                 AbilityUtil.sound(player, SoundEvents.BLAZE_SHOOT, 0.7f, 1.5f);
             }),
-            // Slot 2 - mastery 35. Meteor Call (v2.7.0, replaced
+            // Slot 2 - tier 35. Meteor Call (v2.7.0, replaced
             // Phoenix Wings): mark the ground, a meteor falls.
             // Sneak+{cast} = bigger meteor. 18s cooldown (26s sneak).
             new Ability("Meteor Call", 20f, 35, "Mark the ground - a meteor falls and explodes. Sneak+{cast}: bigger meteor.", CastType.SKY,
-                    (player, scale, mastery) -> com.omni.power.MeteorCall.cast(player, mastery)),
-            // Slot 3 - mastery 60. Magma pillars erupt around the
+                    (player, scale, powerTier) -> com.omni.power.MeteorCall.cast(player, powerTier)),
+            // Slot 3 - tier 60. Magma pillars erupt around the
             // target point, burning and launching enemies.
-            new Ability("Magma Eruption", 30f, 60, "Lava pillars erupt from the ground around your target.", CastType.PUSH, (player, scale, mastery) -> {
+            new Ability("Magma Eruption", 30f, 60, "Lava pillars erupt from the ground around your target.", CastType.PUSH, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
-                Vec3 center = AbilityUtil.groundSnap(player, AbilityUtil.targetBlock(player, 28), 24).getCenter();
+                int tier = Fx.tier(powerTier);
+                Vec3 center = AbilityUtil.groundSnap(player, AbilityUtil.targetBlock(player, 48), 40).getCenter();
                 Fx.charge(player, ParticleTypes.FLAME, Fx.dust(0xFF6A00, 1.8f),
                         7, 3.0 * Fx.sizeMul(tier));
                 AbilityUtil.sound(player, SoundEvents.BLAZE_AMBIENT, 1.0f, 0.7f);
@@ -146,6 +151,11 @@ public class EmberheartPower implements Power {
                             Fx.lingerRing(level, ParticleTypes.SMALL_FLAME,
                                     at.add(0, 0.15, 0), 1.5, 55);
                             Fx.soundAt(level, at, SoundEvents.FIRECHARGE_USE, 0.9f, 0.7f);
+                            // Pillar base ignites flammables
+                            // where the lava actually erupts
+                            // (dev12, gated in EmberFire).
+                            com.omni.power.EmberFire.igniteAround(
+                                    level, player, at, 1.9);
                             for (LivingEntity e : AbilityUtil.nearby(player, at, 1.9)) {
                                 AbilityUtil.hurt(player, e, 10.5f * scale);
                                 e.setSecondsOnFire(5);
@@ -155,6 +165,8 @@ public class EmberheartPower implements Power {
                             }
                         });
                     }
+                    com.omni.power.EmberFire.igniteAimed(
+                            level, player, center, null);
                     com.omni.power.EmberFire.igniteAround(
                             level, player, center, 4.2);
                     Fx.afterglow(level, ParticleTypes.LAVA, center, 5.5, 70, Fx.n(5, tier));
@@ -162,13 +174,13 @@ public class EmberheartPower implements Power {
                     AbilityUtil.sound(player, SoundEvents.GENERIC_EXPLODE, 0.9f, 1.3f);
                 });
             }),
-            // Slot 4 - mastery 85. ULT: 0.4s charge-up (flames sucked
+            // Slot 4 - tier 85. ULT: 0.4s charge-up (flames sucked
             // inward, rising sound), then a huge nova: flash, triple
             // rings, fire vortex, smoke column, scorched ground ring,
             // embers raining for seconds, screen shake.
-            new Ability("Inferno Nova", 40f, 85, "Explode in flames, burning everything around you. Ult: destroys blocks.", CastType.SPREAD, (player, scale, mastery) -> {
+            new Ability("Inferno Nova", 40f, 85, "Explode in flames, burning everything around you. Ult: destroys blocks.", CastType.SPREAD, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 Fx.charge(player, ParticleTypes.FLAME, Fx.dust(0xFF6A00, 1.8f),
                         8, 3.2 * Fx.sizeMul(tier));
                 AbilityUtil.sound(player, SoundEvents.BLAZE_AMBIENT, 1.0f, 0.6f);
@@ -177,7 +189,7 @@ public class EmberheartPower implements Power {
                 Fx.schedule(level, 8, () -> {
                     if (!player.isAlive()) return;
                     Vec3 center = player.position();
-                    double radius = 6.5 * Fx.sizeMul(tier) * (mastery >= 100 ? 1.3 : 1.0);
+                    double radius = 6.5 * Fx.sizeMul(tier) * 1.3;
                     for (LivingEntity e : AbilityUtil.nearby(player, center, radius)) {
                         AbilityUtil.hurt(player, e, 13f * scale); // ult AoE budget
                         e.setSecondsOnFire(6);
@@ -195,12 +207,10 @@ public class EmberheartPower implements Power {
                     com.omni.power.EmberFire.igniteAround(
                             level, player, center, radius);
                     Fx.flash(level, center.add(0, 1.2, 0), 0xFF6A00, tier);
-                    Fx.burst(level, ParticleTypes.EXPLOSION, center.add(0, 1, 0),
-                            Fx.n(6, tier), 1.4, 0.0);
-                    Fx.burst(level, ParticleTypes.FLAME, center.add(0, 1, 0),
-                            Fx.n(130, tier), 2.0, 0.18);
+                                        Fx.burst(level, ParticleTypes.FLAME, center.add(0, 1, 0),
+                            Fx.n(80, tier), 2.0, 0.18);
                     Fx.burst(level, ParticleTypes.LAVA, center.add(0, 0.5, 0),
-                            Fx.n(45, tier), 1.8, 0.13);
+                            Fx.n(28, tier), 1.8, 0.13);
                     Fx.burst(level, Fx.dust(0xFFB347, 2.2f), center.add(0, 1, 0),
                             Fx.n(40, tier), 1.8, 0.12);
                     // Triple fire rings racing outward at different heights.

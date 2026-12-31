@@ -13,6 +13,13 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.NetworkHooks;
+import software.bernie.geckolib.animatable.GeoEntity;
+import software.bernie.geckolib.core.animatable.instance.AnimatableInstanceCache;
+import software.bernie.geckolib.core.animation.AnimatableManager;
+import software.bernie.geckolib.core.animation.AnimationController;
+import software.bernie.geckolib.core.animation.RawAnimation;
+import software.bernie.geckolib.core.object.PlayState;
+import software.bernie.geckolib.util.GeckoLibUtil;
 
 /**
  * Spectral weapon MODEL entity (v3.4.0, 8th power): pale
@@ -22,8 +29,17 @@ import net.minecraftforge.network.NetworkHooks;
  * variant-synced, server-authoritative, no physics, never
  * saved. Movement is manager-driven (SpectralArsenal) or a
  * straight velocity for spear/bolts.
+ *
+ * HAND variant (dev12 remake): GeckoLib geo model with
+ * articulated fingers (tools/make_spectral_hand.py), driven
+ * by the synced POSE below - summon/idle/grab/hold/slam/
+ * release clips, server picks the phase, client blends.
+ * Other variants keep the code-drawn renderer and never
+ * play these clips. GeckoLib is a required dependency on
+ * both sides, so the common entity may implement GeoEntity.
  */
-public class SpectralModelEntity extends Entity {
+public class SpectralModelEntity extends Entity
+        implements GeoEntity {
     public static final int SWORD = 0;
     public static final int SPEAR = 1;
     public static final int CHAKRAM = 2;
@@ -31,7 +47,15 @@ public class SpectralModelEntity extends Entity {
     public static final int GAUNTLET = 4;
     public static final int HAMMER = 5;
     public static final int CROSSBOW = 6;
-    public static final int HAND = 7; // big spectral hand (v3.5.0 slot 3)
+    public static final int HAND = 7; // spectral hand (slot 3)
+
+    // Hand pose phases (dev12), synced server -> client.
+    public static final int POSE_IDLE = 0;
+    public static final int POSE_SUMMON = 1;
+    public static final int POSE_GRAB = 2;
+    public static final int POSE_HOLD = 3;
+    public static final int POSE_SLAM = 4;   // punch fist
+    public static final int POSE_RELEASE = 5;
 
     private static final EntityDataAccessor<Integer> VARIANT =
             SynchedEntityData.defineId(SpectralModelEntity.class,
@@ -39,6 +63,17 @@ public class SpectralModelEntity extends Entity {
     private static final EntityDataAccessor<Float> SIZE =
             SynchedEntityData.defineId(SpectralModelEntity.class,
                     EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Integer> POSE =
+            SynchedEntityData.defineId(SpectralModelEntity.class,
+                    EntityDataSerializers.INT);
+    // Bumped on every pose change so a repeated grab/slam
+    // restarts its clip instead of continuing the old one.
+    private static final EntityDataAccessor<Integer> POSE_SERIAL =
+            SynchedEntityData.defineId(SpectralModelEntity.class,
+                    EntityDataSerializers.INT);
+
+    private final AnimatableInstanceCache cache =
+            GeckoLibUtil.createInstanceCache(this);
 
     private int lifeTicks = -1; // -1 = manager-controlled
     private int age;
@@ -82,10 +117,62 @@ public class SpectralModelEntity extends Entity {
     protected void defineSynchedData() {
         entityData.define(VARIANT, SWORD);
         entityData.define(SIZE, 1.0f);
+        entityData.define(POSE, POSE_IDLE);
+        entityData.define(POSE_SERIAL, 0);
     }
 
     public int variant() { return entityData.get(VARIANT); }
     public float size() { return entityData.get(SIZE); }
+    public int pose() { return entityData.get(POSE); }
+    public int poseSerial() { return entityData.get(POSE_SERIAL); }
+
+    /** Server: switch hand phase. No-op if already there,
+     *  unless restart (repeat punch/grab replays the clip). */
+    public void setPose(int pose, boolean restart) {
+        if (pose() == pose && !restart) return;
+        entityData.set(POSE, pose);
+        entityData.set(POSE_SERIAL, poseSerial() + 1);
+    }
+
+    // ---- GeckoLib (HAND variant only) ----
+    private static final RawAnimation[] POSE_CLIPS = {
+            RawAnimation.begin().thenLoop("idle"),
+            RawAnimation.begin().thenPlay("summon")
+                    .thenLoop("idle"),
+            RawAnimation.begin().thenPlayAndHold("grab"),
+            RawAnimation.begin().thenLoop("hold"),
+            RawAnimation.begin().thenPlay("slam")
+                    .thenLoop("idle"),
+            RawAnimation.begin().thenPlay("release")
+                    .thenLoop("idle")};
+    // Blend ticks per pose: action clips snap in fast (their
+    // own coil keyframes carry the anticipation), calm poses
+    // cross-fade so fingers never pop between phases.
+    private static final int[] POSE_BLEND = {5, 0, 1, 5, 1, 2};
+
+    @Override
+    public void registerControllers(
+            AnimatableManager.ControllerRegistrar controllers) {
+        int[] lastSerial = {-1};
+        controllers.add(new AnimationController<>(this,
+                "spectral_hand", 5, state -> {
+            if (variant() != HAND) return PlayState.STOP;
+            int pose = Math.max(0, Math.min(
+                    POSE_CLIPS.length - 1, pose()));
+            state.getController().setTransitionLength(
+                    POSE_BLEND[pose]);
+            if (poseSerial() != lastSerial[0]) {
+                lastSerial[0] = poseSerial();
+                state.getController().forceAnimationReset();
+            }
+            return state.setAndContinue(POSE_CLIPS[pose]);
+        }));
+    }
+
+    @Override
+    public AnimatableInstanceCache getAnimatableInstanceCache() {
+        return cache;
+    }
     public int ageTicks() { return age; }
 
     public static SpectralModelEntity spawn(ServerLevel level, int variant,
@@ -205,8 +292,7 @@ public class SpectralModelEntity extends Entity {
         }
         // Lilac trail dust, small amount.
         if (age % 2 == 0) {
-            sl.sendParticles(com.omni.power.Fx.dust(0xC9A7EB, 1.2f),
-                    getX(), getY(), getZ(), 1, 0.05, 0.05, 0.05, 0.0);
+            com.omni.power.Fx.burst(sl, com.omni.power.Fx.dust(0xC9A7EB, 1.2f), new net.minecraft.world.phys.Vec3(getX(), getY(), getZ()), 1, 0.05, 0.0);
         }
     }
 
@@ -220,12 +306,14 @@ public class SpectralModelEntity extends Entity {
     protected void readAdditionalSaveData(CompoundTag tag) {
         entityData.set(VARIANT, tag.getInt("Variant"));
         entityData.set(SIZE, tag.getFloat("Size"));
+        entityData.set(POSE, tag.getInt("Pose"));
     }
 
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
         tag.putInt("Variant", variant());
         tag.putFloat("Size", size());
+        tag.putInt("Pose", pose());
     }
 
     @Override

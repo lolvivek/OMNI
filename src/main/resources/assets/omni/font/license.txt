@@ -1,0 +1,8 @@
+power.ttf is a subset (A-Z, space) of Noto Serif Display
+SemiBold, Copyright The Noto Project Authors.
+Licensed under the SIL Open Font License, Version 1.1.
+Full licence: https://openfontlicense.org
+The font is used only to render the Main Power name on
+the awakening/grant reveal screen. It is not sold by
+itself and its reserved font name is not used for this
+subset.

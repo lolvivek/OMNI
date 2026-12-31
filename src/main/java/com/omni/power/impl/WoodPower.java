@@ -1,5 +1,7 @@
 package com.omni.power.impl;
 
+import com.omni.registry.ModSounds;
+
 import com.omni.entity.WoodModelEntity;
 import com.omni.power.Ability;
 import com.omni.power.AbilityUtil;
@@ -74,6 +76,7 @@ public class WoodPower implements Power {
     @Override public net.minecraft.core.particles.ParticleOptions auraParticle() {
         return ParticleTypes.HAPPY_VILLAGER;
     }
+    @Override public String originStory() { return "Poison nearly rooted you forever; the forest claimed you gently. Passive Forest Heart: heal near trees, drink rain and rivers, poison cannot hurt you."; }
     @Override public String passiveName() {
         return "Forest Heart + Root Drink";
     }
@@ -92,9 +95,9 @@ public class WoodPower implements Power {
     /** Giant Tree total base damage over pulses: ~15.5 at M100. */
     public static float ultBaseDamage() { return 12f; }
     /** Root Trap duration: players break out sooner. */
-    public static int rootTicks(boolean isPlayer, int mastery) {
+    public static int rootTicks(boolean isPlayer, int tier) {
         if (isPlayer) return 50;              // 2.5s
-        return mastery >= 60 ? 110 : 90;      // 4.5-5.5s mobs
+        return tier >= 60 ? 110 : 90;      // 4.5-5.5s mobs
     }
     /** Root Trap miss cooldown: 2s, stamina fully refunded. */
     public static final int ROOT_MISS_COOLDOWN_TICKS = 40;
@@ -160,8 +163,8 @@ public class WoodPower implements Power {
     }
 
     /** Passive forest heal per 2s check (half heart-ish, slow). */
-    public static float forestHealPerCheck(int mastery) {
-        return mastery >= 70 ? 1.0f : 0.5f;
+    public static float forestHealPerCheck(int tier) {
+        return tier >= 70 ? 1.0f : 0.5f;
     }
 
     private static BlockParticleOption dirtBits() {
@@ -234,19 +237,20 @@ public class WoodPower implements Power {
     @Override
     public List<Ability> abilities() {
         return List.of(
-            // Slot 0 - mastery 0. HOLD controls (v3.3.0):
+            // Slot 0 - tier 0. HOLD controls (v3.3.0):
             // hold = grab+carry, release = throw; sneak+hold
-            // = grappling vine swing. Miss = no stamina.
+            // = vine latches block/mob and PULLS you to it
+            // with speed (dev9). Miss = no stamina.
             new Ability("Wood Whip", 12f, 0,
-                    "HOLD cast: vine grabs target (range 20), release throws. Sneak+hold: Spider-Man grapple swing (range 24-40 by mastery) - A/D steer, W zip, S lengthen, jump/release launch, chain grapples. Miss costs nothing.",
-                    CastType.PULL, (player, scale, mastery) ->
-                    com.omni.power.WoodWhip.cast(player, scale, mastery)),
-            // Slot 1 - mastery 15. Roots trap enemies around you.
+                    "HOLD cast: vine grabs target (range 24-32 by tier), release throws. Sneak+hold: vine latches a block or mob (range 32-48) and PULLS you to it fast - W boost, S brake, A/D steer, release/jump keeps momentum, arrival auto-detaches. No cooldown, drain 5/s (boost 8/s). Miss costs nothing.",
+                    CastType.PULL, (player, scale, powerTier) ->
+                    com.omni.power.WoodWhip.cast(player, scale, powerTier)),
+            // Slot 1 - tier 15. Roots trap enemies around you.
             new Ability("Root Trap", 15f, 15,
                     "Roots trap the nearest enemy and drain HP into you. Sneak+cast: MASS roots - up to 12 enemies in radius 10 (+4 stamina per extra target). Stamina only spent if roots grab someone.",
-                    CastType.SLAM, (player, scale, mastery) -> {
+                    CastType.SLAM, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 Vec3 center = player.position();
                 // Sneak = MASS roots (radius 10, cap 12);
                 // normal cast = single nearest target.
@@ -282,7 +286,7 @@ public class WoodPower implements Power {
                             "🌿 Root Trap missed - no stamina spent")
                             .withStyle(ChatFormatting.GREEN), true);
                     AbilityUtil.sound(player,
-                            SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.6f);
+                            ModSounds.POWER_DENY.get(), 0.6f, 0.6f);
                     return;
                 }
                 if (targets.size() > 12) {
@@ -317,7 +321,7 @@ public class WoodPower implements Power {
                 for (LivingEntity target : targets) {
                     Vec3 at = target.position();
                     double gy = groundY(level, at.x, at.z, at.y);
-                    int ticks = rootTicks(target instanceof Player, mastery);
+                    int ticks = rootTicks(target instanceof Player, powerTier);
                     if (mass) {
                         // Mass roots hold shorter (players 1.75s).
                         ticks = target instanceof Player ? 35
@@ -348,6 +352,13 @@ public class WoodPower implements Power {
                     // Dirt debris where roots burst through.
                     Fx.burst(level, dirtBits(), new Vec3(at.x, gy + 0.3, at.z),
                             Fx.n(22, tier), 0.55, 0.16);
+                    // Roots crack soft ground at the eruption
+                    // point only (dev12): dirt/grass/sand,
+                    // never stone or crafted floors. Gated +
+                    // repair-tracked inside UltDestruction.
+                    UltDestruction.crackSurface(level,
+                            new Vec3(at.x, gy, at.z),
+                            1.3, 4, 0.65f, 0, 0x3FA33F);
                     Fx.burst(level, leafBits(), new Vec3(at.x, gy + 0.6, at.z),
                             8, 0.5, 0.08);
                     Fx.soundAt(level, at, SoundEvents.ROOTED_DIRT_BREAK,
@@ -383,14 +394,14 @@ public class WoodPower implements Power {
                     });
                 }
             }),
-            // Slot 2 - mastery 35. Hanging bell poison flower
+            // Slot 2 - tier 35. Hanging bell poison flower
             // (v3.3.0 reference redesign). Sneak+cast = 3
             // blooms around target (+25 stamina).
             new Ability("Poison Bloom", 20f, 35,
                     "A tall stem arches over, hanging bell flower drips poison gas. Sneak+cast = 3 blooms in a triangle (+25 stamina).",
-                    CastType.BUFF, (player, scale, mastery) -> {
+                    CastType.BUFF, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 BlockPos aim = AbilityUtil.targetBlock(player, 20);
                 double gy = groundY(level, aim.getX() + 0.5,
                         aim.getZ() + 0.5, aim.getY());
@@ -425,6 +436,9 @@ public class WoodPower implements Power {
                     }
                 }
                 for (Vec3 spot : spots) {
+                    // Stem bursts through soft ground (dev12).
+                    UltDestruction.crackSurface(level, spot,
+                            1.1, 3, 0.65f, 0, 0x3FA33F);
                     var bloom = WoodModelEntity.flower(level, spot,
                             1.15f + tier * 0.05f, 118);
                     bloom.setYRot(player.getYRot());
@@ -456,25 +470,25 @@ public class WoodPower implements Power {
                                 player, spot, 4.6)) {
                             e.addEffect(new MobEffectInstance(
                                     MobEffects.POISON, 70,
-                                    mastery >= 70 ? 1 : 0));
+                                    1));
                             AbilityUtil.hurt(player, e, 1.25f * scale);
                         }
                     }
                 });
             }),
-            // Slot 3 - mastery 60. Fortnite-style building
+            // Slot 3 - tier 60. Fortnite-style building
             // (v3.3.0, replaces Wood Wall; owner correction:
             // Poison Bloom slot 3 stays unchanged).
             new Ability("Wood Build", com.omni.power.WoodBuild.COST, 60,
-                    "PERMANENT building: tap cast = place piece, DOUBLE-SNEAK = change piece, cast = place instantly (Block/Wall/Ramp/Floor/Roof/Stairs/Door/Window/Pillar/Bridge). Ghost preview shows placement. Sneak+attack own piece = dismantle (partial refund). Cap 256 pieces.",
-                    CastType.POINT, false, (player, scale, mastery) ->
+                    "PERMANENT building: tap cast = place piece, DOUBLE-SNEAK = change piece, cast = place instantly (Block/Wall/Ramp/Floor/Roof/Stairs/Door/Window/Pillar/Bridge). Ghost preview shows placement. Sneak+attack own piece = dismantle (partial refund). K menu 'Clear my builds' removes your own pieces within 32 blocks. Cap 256 pieces.",
+                    CastType.POINT, false, (player, scale, powerTier) ->
                     com.omni.power.WoodBuild.cast(player)),
-            // Slot 4 - mastery 85. ULT: giant tree grows.
+            // Slot 4 - tier 85. ULT: giant tree grows.
             new Ability("Giant Tree", 40f, 85,
                     "Aim ground (range 16): 1s root-circle telegraph, giant tree erupts - roots radius 14 grab up to 12 enemies + drain, 20s domain heals you + your pets (stamina x2), poison spore + branch strikes on enemies, 3 golden fruit. Recast = collapse (root slam + heal burst). Fire burns it down early. Cooldown 120s.",
-                    CastType.GROW, (player, scale, mastery) -> {
+                    CastType.GROW, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 // Aim ground range 16, ground-snapped.
                 BlockPos aim = AbilityUtil.targetBlock(player, 16);
                 double gy = groundY(level, aim.getX() + 0.5,
@@ -511,7 +525,7 @@ public class WoodPower implements Power {
                 Fx.schedule(level, 20, () -> {
                     if (!player.isAlive()) return;
                     growGiantTree(level, player, treeBase, scale,
-                            mastery, tier);
+                            tier, powerTier);
                 });
             })
         );
@@ -526,7 +540,7 @@ public class WoodPower implements Power {
      */
     private static void growGiantTree(ServerLevel level, ServerPlayer player,
                                       Vec3 base, float scale,
-                                      int mastery, int tier) {
+                                      int tier, int powerTier) {
         List<BlockPos> placed = new ArrayList<>();
         BlockPos trunkBase = BlockPos.containing(base.x, base.y, base.z);
         // Roots first: models + holes where they burst through.
@@ -551,7 +565,8 @@ public class WoodPower implements Power {
             });
         }
         // LOGICAL destruction: only trunk/root burst points.
-        UltDestruction.burstPoints(level, burst, UltDestruction.WOOD_BURST, 0x3FA33F);
+        UltDestruction.burstPoints(level, burst, UltDestruction.WOOD_BURST, 0x3FA33F,
+                UltDestruction.WOOD_BURST_TOTAL_CAP);
         Fx.shakeNearby(level, base, 18, 1.7f, 5f, 16);
         // ---- Reference tree (v3.3.0, docs/references/
         // wood-ult-tree.jpg): ~20 blocks tall, golden-brown
@@ -560,11 +575,12 @@ public class WoodPower implements Power {
         // varied greens, hanging root strands. Staged grow
         // over ~2s: flare -> trunk -> branches -> canopy
         // -> vines. Cap 850 placed blocks (server perf).
-        boolean spawnProtected = com.omni.OmniConfig.inSpawnProtection(
-                base.x, base.z, level.getSharedSpawnPos().getX(),
-                level.getSharedSpawnPos().getZ(),
-                com.omni.OmniConfig.spawnProtection());
-        if (!spawnProtected) {
+        // dev12: growing 850 tree blocks is a terrain change
+        // - same gate as destruction (mobGriefing + config +
+        // spawn), and placeTreeBlock is air-only per block.
+        boolean terrainOk = UltDestruction.terrainAllowed(
+                level, base);
+        if (terrainOk) {
             java.util.Map<Integer, List<Object[]>> stages =
                     new java.util.TreeMap<>();
             java.util.function.BiConsumer<Integer, Object[]> add =
@@ -887,6 +903,14 @@ public class WoodPower implements Power {
         if (domain != null) collapseDomain(player, domain, true);
     }
 
+    /** Main Power switched away from HEARTWOOD (dev12):
+     *  domain ends with NO root slam / heal burst - the
+     *  tree simply decays and the HUD timer clears. */
+    public static void endDomain(ServerPlayer player) {
+        Domain domain = ACTIVE.get(player.getUUID());
+        if (domain != null) collapseDomain(player, domain, false);
+    }
+
     private static void collapseDomain(ServerPlayer player,
                                        Domain domain, boolean slam) {
         if (ACTIVE.remove(player.getUUID()) != domain) return;
@@ -999,7 +1023,11 @@ public class WoodPower implements Power {
                                        List<BlockPos> placed) {
         if (placed.size() >= 850) return; // perf cap
         BlockState state = level.getBlockState(pos);
-        if (state.isAir() || state.canBeReplaced()) {
+        // Air only (dev12): the tree never eats plants,
+        // water or snow, and canopy cannot cross into
+        // spawn protection.
+        if (state.isAir()
+                && UltDestruction.allowedAt(level, pos)) {
             level.setBlock(pos, block, 3);
             placed.add(pos);
         }

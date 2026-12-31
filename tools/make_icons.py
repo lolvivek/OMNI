@@ -531,13 +531,28 @@ def storm_2():  # Chain Lightning
     return ic.finish('ability/stormborn_2')
 
 
-def storm_3():  # Thunder Dash
+def storm_3():  # Storm Fly (dev12, replaces Thunder Dash)
+    # Hovering storm-rider: glowing core figure, swept
+    # lightning wings both sides, hover ring underneath,
+    # small bolt trail below. No jet flames.
     ic = Icon('storm', 34)
-    ic.streaks(7, 32, 1, 0, n=5, length=28, spread=26, color=ic.p[4])
-    ic.bolt(43, 32, 30, 44, tilt=9)
-    ic.ring(43, 32, 19, 2.0, ic.p[4], arc=(100, 260), alpha=210)
-    ic.sparks(38, 32, 16, 21)
-    ic.sparks(38, 32, 5, 22, color=PURPLE)
+    ic.cloud(32, 10, 44)
+    # swept wings (jagged arc lines, mirrored)
+    for side in (-1, 1):
+        for i, (dy, ln) in enumerate([(0, 24), (6, 20), (12, 15)]):
+            x0, y0 = 32 + side * 5, 24 + dy
+            mx, my = 32 + side * (5 + ln * .55), y0 - 5 + i * 2
+            x1, y1 = 32 + side * (5 + ln), y0 - 2 + i * 3
+            ic.line([(x0, y0), (mx, my), (x1, y1)],
+                    ic.p[4] if i == 0 else ic.p[3],
+                    2.2 - i * .5, 235 - i * 45)
+    ic.orb(32, 22, 6.5)                 # head/core
+    ic.grad_poly([(27, 29), (37, 29), (34, 44), (30, 44)],
+                 ic.p[4], ic.p[2], outline=ic.p[3])  # torso
+    ic.bolt(32, 50, 13, 17)             # thunder trail
+    ic.ring(32, 47, 15, 1.8, ic.p[4], arc=(15, 165), alpha=200)
+    ic.sparks(32, 34, 12, 24)
+    ic.sparks(32, 34, 4, 25, color=PURPLE)
     return ic.finish('ability/stormborn_3')
 
 
@@ -960,7 +975,7 @@ if __name__ == '__main__':
     # contact sheet: logos row, then one row per power
     names = ['EMBERHEART', 'STORM', 'VOIDWALKER', 'STONEFIST', 'WARDEN', 'FROST', 'WOOD']
     moves = [['Flame Bolt', 'Ember Dash', 'Meteor Call', 'Magma Eruption', 'Inferno Nova'],
-             ['Lightning Strike', 'Static Surge', 'Chain Lightning', 'Thunder Dash', 'Tempest'],
+             ['Lightning Strike', 'Static Surge', 'Chain Lightning', 'Storm Fly', 'Tempest'],
              ['Blink', 'Shadow Veil', 'Phase Strike', 'Void Rift', 'Void Grasp'],
              ['Seismic Slam', 'Stone Skin', 'Earth Wall', 'Boulder Throw', 'Meteor Fist'],
              ['Super Punch', 'Carry', 'Sculk Dive', 'Darkness Roar', 'Sonic Boom'],
@@ -980,5 +995,5 @@ if __name__ == '__main__':
             x = 10 + c * cell
             sheet.paste(im.resize((cell - 14, cell - 14), Image.NEAREST), (x + 7, y))
             d.text((x + 7, y + cell - 8), text, fill=(215, 212, 230))
-    sheet.save('/home/hatch/workspace/your_files/omni-v30-icons-sheet.png')
+    sheet.save('/tmp/omni-icons-sheet.png')
     print('sheet saved')

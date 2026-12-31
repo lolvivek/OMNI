@@ -145,12 +145,61 @@ public class OmniParticle extends TextureSheetParticle {
         quadSize = peakSize * (0.35f + 0.65f * grow) * shrink;
     }
 
+    /** Near-camera cap (dev14 QA): never let a particle
+     *  drifting/spawning close to the eye render as a giant
+     *  screen-filling quad in first person. */
+    @Override public float getQuadSize(float partial) {
+        var cam = net.minecraft.client.Minecraft.getInstance()
+                .gameRenderer.getMainCamera().getPosition();
+        double dx = x - cam.x, dy = y - cam.y, dz = z - cam.z;
+        double distSqr = dx * dx + dy * dy + dz * dz;
+        // Jet-stream sprites (angularCap, dev21 QA): hard
+        // angular cap at every distance, so a particle
+        // trailing toward the third-person camera keeps its
+        // at-the-sole screen size instead of ballooning
+        // into a giant detached orb. Binds only inside
+        // ~4 blocks for jet sprite sizes.
+        // Beam/charge motes (moteCap, dev21 QA loop3):
+        // tighter cap - white star motes at a palm near
+        // the eye were huge bubbles in first person.
+        // Binds only inside ~2.7 blocks; TP untouched.
+        if (o.moteCap) {
+            if (distSqr > 16.0) return quadSize;
+            return com.omni.power.armor.JetParticleMath
+                    .moteAngularCap(quadSize,
+                            Math.sqrt(distSqr));
+        }
+        if (o.angularCap) {
+            if (distSqr > 25.0) return quadSize;
+            return com.omni.power.armor.JetParticleMath
+                    .angularCap(quadSize, Math.sqrt(distSqr));
+        }
+        // dev19: cap only binds within ~4 blocks; skip the
+        // sqrt for the overwhelmingly common far particle.
+        if (distSqr > 16.0) return quadSize;
+        return OmniParticleOptions.nearCameraCap(quadSize,
+                Math.sqrt(distSqr));
+    }
+
     @Override public int getLightColor(float partial) {
         return 0xF000F0; // fullbright: glow reads at night and in caves
     }
 
     @Override public ParticleRenderType getRenderType() {
         return additive ? ADDITIVE : ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+    }
+
+    /** Spawn bypassing vanilla particle setting.
+     *  Dev68: used ONLY for PYREHEART fire (flame sprite
+     *  in Emitters) so fire stays visible with particles
+     *  off; every other effect uses level.addParticle
+     *  and the old quality scaling (owner: dev67 excess
+     *  reverted, rest old peak). */
+    public static void spawn(net.minecraft.client.Minecraft mc,
+            OmniParticleOptions o, double x, double y, double z,
+            double vx, double vy, double vz) {
+        if (mc.level == null) return;
+        mc.particleEngine.createParticle(o, x, y, z, vx, vy, vz);
     }
 
     public static class Provider implements ParticleProvider<OmniParticleOptions> {

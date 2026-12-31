@@ -1,0 +1,130 @@
+{
+ "name": "suit_slam",
+ "author": "Omni",
+ "emote": {
+  "beginTick": 0,
+  "endTick": 24,
+  "stopTick": 24,
+  "isLoop": false,
+  "returnTick": 0,
+  "degrees": false,
+  "moves": [
+   {
+    "tick": 0,
+    "easing": "outSine",
+    "torso": {
+     "pitch": -0.0698
+    },
+    "head": {
+     "pitch": 0.2443
+    },
+    "rightArm": {
+     "pitch": -1.4661,
+     "roll": 0.4189
+    },
+    "leftArm": {
+     "pitch": 0.6981,
+     "roll": -0.8029
+    },
+    "rightLeg": {
+     "pitch": -0.5236,
+     "roll": 0.1571
+    },
+    "leftLeg": {
+     "pitch": 0.4538,
+     "roll": -0.1571
+    },
+    "body": {
+     "y": -0.64
+    }
+   },
+   {
+    "tick": 8,
+    "easing": "inQuad",
+    "torso": {
+     "pitch": 0.6632
+    },
+    "head": {
+     "pitch": 0.5236
+    },
+    "rightArm": {
+     "pitch": -1.3963,
+     "roll": 0.2094
+    },
+    "leftArm": {
+     "pitch": 1.0821,
+     "roll": -0.9425
+    },
+    "rightLeg": {
+     "pitch": -1.0123,
+     "roll": 0.1745
+    },
+    "leftLeg": {
+     "pitch": 0.7679,
+     "roll": -0.1745
+    },
+    "body": {
+     "y": 3.2
+    }
+   },
+   {
+    "tick": 15,
+    "easing": "outSine",
+    "torso": {
+     "pitch": 0.5585
+    },
+    "head": {
+     "pitch": 0.4189
+    },
+    "rightArm": {
+     "pitch": -1.2566,
+     "roll": 0.2094
+    },
+    "leftArm": {
+     "pitch": 0.9425,
+     "roll": -0.8727
+    },
+    "rightLeg": {
+     "pitch": -0.8727,
+     "roll": 0.1571
+    },
+    "leftLeg": {
+     "pitch": 0.6632,
+     "roll": -0.1571
+    },
+    "body": {
+     "y": 2.72
+    }
+   },
+   {
+    "tick": 24,
+    "easing": "outSine",
+    "torso": {
+     "pitch": 0.0349
+    },
+    "head": {
+     "pitch": -0.1396
+    },
+    "rightArm": {
+     "pitch": -0.1396,
+     "roll": 0.1222
+    },
+    "leftArm": {
+     "pitch": 0.0873,
+     "roll": -0.1222
+    },
+    "rightLeg": {
+     "pitch": -0.1745,
+     "roll": 0.0873
+    },
+    "leftLeg": {
+     "pitch": 0.1222,
+     "roll": -0.0873
+    },
+    "body": {
+     "y": -0.0
+    }
+   }
+  ]
+ }
+}

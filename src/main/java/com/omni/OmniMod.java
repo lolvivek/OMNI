@@ -95,12 +95,30 @@ public class OmniMod {
                             .noSave()
                             .build("spectral_model"));
 
+    public static final DeferredRegister<net.minecraft.world.item.Item> ITEMS =
+            DeferredRegister.create(ForgeRegistries.ITEMS, MODID);
+
+    /** Hidden render-only GeoItem for the suit renderer
+     *  (armor stage 1). Never given to players: no creative
+     *  tab, recipe or loot. See item/SuitCoreItem. */
+    public static final RegistryObject<com.omni.item.SuitCoreItem> SUIT_CORE =
+            ITEMS.register("suit_core", com.omni.item.SuitCoreItem::new);
+
+    /** Physical built suit (Workshop stage 2): BuiltSuit in
+     *  NBT, drop/give/trade/stand display. No recipe, no
+     *  creative tab - suits come from the Workshop only.
+     *  See item/SuitItem. */
+    public static final RegistryObject<com.omni.item.SuitItem> SUIT_ITEM =
+            ITEMS.register("suit_item", com.omni.item.SuitItem::new);
+
     public OmniMod() {
         OmniConfig.register();
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         BLOCKS.register(modBus);
+        ITEMS.register(modBus);
         ENTITIES.register(modBus);
         com.omni.registry.ModParticles.TYPES.register(modBus);
+        com.omni.registry.ModSounds.SOUNDS.register(modBus);
         modBus.addListener(OmniCapability::register);
         ModNetwork.register();
 

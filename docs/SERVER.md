@@ -1,5 +1,8 @@
 # Omni on a large server (Oracle Cloud notes)
 
+> **dev26 supersedes mastery references below:** mastery system removed — all abilities/passives/ult unlocked at full scaling when a power is gained; no mastery XP/gates/command/config. Historical numbers kept for reference.
+
+
 Omni is built to stay light on a big multiplayer server. Target:
 **50+ players casting at once without Omni dropping TPS.**
 
@@ -156,10 +159,12 @@ Forge SERVER config: `<world>/serverconfig/omni-server.toml`
 | protection.ultBlockDestruction | true | Ultimates destroy blocks |
 | protection.spawnProtectionRadiusOptIn | **0 (OFF)** | No spawn protection by default: ults, thrown weapon, earth sink, Frostwalker, Wood Build all work at spawn - players must save their own base. Admins who want protection set a radius (e.g. 64). Old `spawnProtectionRadius` key (pre-3.6.0, default 64) is ignored on purpose so existing worlds switch OFF; delete it from the toml. |
 | protection.pvpDamageScale | 0.60 | Ability (magic) damage vs players |
-| progression.masteryRate | 1.0 | Mastery XP multiplier |
 | performance.particleCap | 1800 | Client particle budget |
 | hudScale (client) | 1.0 | Ability HUD size 0.5-2.0 |
 | building.woodBuildCap | 256 | Max PERMANENT Wood Build pieces per player. At cap placement is refused (message), oldest never auto-removed; sneak+attack own piece dismantles. Pieces are real blocks - they stay until broken/dismantled, even across restarts. Spawn protection OFF by default also means builds work at spawn. |
+| repair.groundRepairEnabled | true | TITANFIST ground repair: blocks Omni abilities destroy are tracked per dimension (SavedData `omni_destroyed_ground`) and restored as their original type from the K menu (16-block radius, 25 + 0.05/block stamina, 10s cooldown). Ores return as host rock, valuables as stone, TNT as dirt; containers/bedrock/spawners never return; carried blocks (Boulder rip, Spectral grab) are not tracked. Off = nothing tracked, repair refused. |
+| repair.groundRepairMaxTracked | 20000 | Max destroyed blocks tracked per dimension (oldest forgotten first). |
+| repair.groundRepairMaxAgeDays | 7 | Game-days a destroyed block stays repairable. 0 = never expires. |
 
 - **Temp blocks survive restart:** earth sink + Frostwalker
   register originals in SavedData (`omni_temp_blocks`);

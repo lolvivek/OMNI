@@ -26,7 +26,24 @@ public final class SculkSense {
     /** Hard cap on entity direction markers (nearest first). */
     public static final int MAX_MARKERS = 8;
     /** Entity sense range (matches the teal outlines). */
-    public static final double ENTITY_RANGE = 24.0;
+    public static final double ENTITY_RANGE = 64.0; // dev44 all range
+    /** dev59: players sensed within this range glow RED
+     *  in Warden vision only (client-side, nobody else). */
+    public static final double PLAYER_SENSE_RADIUS = 60.0;
+    public static boolean playerSensed(double dist) {
+        return dist <= PLAYER_SENSE_RADIUS;
+    }
+    /** dev64: mobs sensed like players - always, within
+     *  60 blocks, red glow through darkness (Battle). */
+    public static final double MOB_SENSE_RADIUS = 60.0;
+    public static boolean mobSensed(double dist) {
+        return dist <= MOB_SENSE_RADIUS;
+    }
+    /** dev60 owner: mobs AND players glow RED in Warden
+     *  vision (blocks stay teal vibration-lit). */
+    public static final float GLOW_R = 1.0f;
+    public static final float GLOW_G = 0.12f;
+    public static final float GLOW_B = 0.12f;
 
     /** Wavefront radius at a pulse age in ticks (0..RADIUS). */
     public static double pulseRadius(double ageTicks) {
@@ -100,6 +117,21 @@ public final class SculkSense {
         return (float) Math.max(0, Math.min(1, a));
     }
 
+    /** Battle vibration vision (dev24): glow outline +
+     *  floor glow alpha by distance. Full readable inside
+     *  8 blocks, smooth falloff to zero at ENTITY_RANGE.
+     *  Players/mobs only glow while moving (vibration). */
+    public static float entityGlowAlpha(double dist) {
+        // dev44: attackers/movers stay strongly bright at
+        // ALL range - no distance falloff.
+        return dist <= ENTITY_RANGE ? 1f : 0f;
+    }
+
+    /** Floor glow radius under a sensed entity. */
+    public static double floorGlowRadius(double entityWidth) {
+        return Math.max(0.55, entityWidth * 0.85);
+    }
+
     /** Wrap an angle to [-180, 180). */
     public static double wrapDegrees(double deg) {
         double d = deg % 360.0;
@@ -145,3 +177,4 @@ public final class SculkSense {
         return new double[]{x / len, y / len};
     }
 }
+

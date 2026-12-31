@@ -26,9 +26,10 @@ public class StonefistPower implements Power {
     @Override public net.minecraft.core.particles.ParticleOptions auraParticle() {
         return ParticleTypes.CRIT;
     }
+    @Override public String originStory() { return "Explosion and crushing weight buried you; the mountain pushed back. Passive Mountain Body: huge knockback resistance, earth travel, ground repair, double-sneak earth path."; }
     @Override public String passiveName() { return "Mountain Body"; }
     @Override public String passiveDescription() {
-        return "Huge knockback resistance. Sneak+jump earth travel: aim down = pit in, aim forward = tunnel, aim up-forward = stairs out. Natural earth only, blocks come back (crafted + ores never sink).";
+        return "Huge knockback resistance. Sneak+jump earth travel: aim down = pit in, aim forward = tunnel, aim up-forward = stairs out (natural earth only). K menu: Repair ground - destroyed ground within 16 blocks comes back as its original type, any material.";
     }
     @Override public String capstoneTitle() { return "World Breaker"; }
 
@@ -48,12 +49,12 @@ public class StonefistPower implements Power {
     @Override
     public List<Ability> abilities() {
         return List.of(
-            // Slot 0 - mastery 0. Massive slam: flash, wide crack spokes,
+            // Slot 0 - tier 0. Massive slam: flash, wide crack spokes,
             // debris fountain, triple dust shockwaves, lingering dust
             // ring, big screen shake.
-            new Ability("Seismic Slam", 12f, 0, "Slam the ground, damaging everything nearby.", CastType.SLAM, (player, scale, mastery) -> {
+            new Ability("Seismic Slam", 12f, 0, "Slam the ground, damaging everything nearby.", CastType.SLAM, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 Vec3 center = player.position();
                 double radius = 5.5 * Fx.sizeMul(tier);
                 for (LivingEntity e : AbilityUtil.nearby(player, center, radius)) {
@@ -62,6 +63,12 @@ public class StonefistPower implements Power {
                     e.setDeltaMovement(push.x, 0.85, push.z);
                     e.hurtMarked = true;
                 }
+                // Ground cracks in spokes where the slam
+                // lands (dev12): soft surface only, 1 deep,
+                // gated + repair-tracked, far weaker than
+                // Meteor Fist. Stone/crafted floors survive.
+                com.omni.power.UltDestruction.crackSurface(level,
+                        center, 4.5, 18, 0.65f, 8, 0xB08968);
                 Fx.flash(level, center.add(0, 0.6, 0), 0xB08968, tier);
                 // Wide crack lines radiating out, layered.
                 Fx.spokes(level, dirtBits(), center.add(0, 0.15, 0), radius * 1.15, 12);
@@ -97,11 +104,11 @@ public class StonefistPower implements Power {
                 Fx.schedule(level, 5, () -> AbilityUtil.sound(player,
                         SoundEvents.GRAVEL_BREAK, 1.0f, 0.6f));
             }),
-            // Slot 1 - mastery 15. Rock shell eruption: vortex of stone,
+            // Slot 1 - tier 15. Rock shell eruption: vortex of stone,
             // rings, flecks shedding + occasional ring pulse while active.
-            new Ability("Stone Skin", 15f, 15, "Harden your skin: resistance and absorption.", CastType.BUFF, false, (player, scale, mastery) -> {
+            new Ability("Stone Skin", 15f, 15, "Harden your skin: resistance and absorption.", CastType.BUFF, false, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 300, 1));
                 player.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 300, 1));
                 Vec3 center = player.position();
@@ -135,22 +142,39 @@ public class StonefistPower implements Power {
                 Fx.schedule(level, 8, () -> AbilityUtil.sound(player,
                         SoundEvents.ANVIL_LAND, 0.6f, 0.9f));
             }),
-            // Slot 2 - mastery 35. Raise a temporary stone wall that
+            // Slot 2 - tier 35. Raise a temporary stone wall that
             // crumbles away after a few seconds. Only fills air, and
-            // only removes blocks it placed (no griefing).
-            new Ability("Earth Wall", 20f, 35, "Raise a temporary stone wall in front of you.", CastType.PUSH, false, (player, scale, mastery) -> {
+            // only removes blocks it placed (no griefing). QA dev12:
+            // a solid combat wall is a terrain change, so it takes
+            // the full gate (mobGriefing + ultBlockDestruction
+            // config + spawn, like Giant Tree placement) plus the
+            // per-block spawn check; gated = placed stays empty and
+            // the blocked/refund path below fires.
+            new Ability("Earth Wall", 20f, 35, "Raise a temporary stone wall in front of you.", CastType.PUSH, false, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
-                Vec3 look = player.getLookAngle();
-                Vec3 side = look.cross(new Vec3(0, 1, 0)).normalize();
-                Vec3 base = player.position().add(look.x * 3.2, 0, look.z * 3.2);
+                int tier = Fx.tier(powerTier);
+                // Horizontal forward from yaw only (dev34
+                // audit: look x up = zero vector at pitch
+                // +-90, wall collapsed inside the player).
+                double yawRad = Math.toRadians(player.getYRot());
+                Vec3 fwd = new Vec3(-Math.sin(yawRad), 0,
+                        Math.cos(yawRad));
+                Vec3 side = new Vec3(-fwd.z, 0, fwd.x);
+                Vec3 base = player.position().add(fwd.scale(3.2));
                 java.util.List<net.minecraft.core.BlockPos> placed = new java.util.ArrayList<>();
                 int width = 2 + tier / 4; // 5 wide, 7 at high tier
-                for (int w = -width; w <= width; w++) {
+                boolean terrainOk = com.omni.power.UltDestruction
+                        .terrainAllowed(level, base);
+                for (int w = -width; terrainOk && w <= width; w++) {
                     for (int h = 0; h < 3; h++) {
                         net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(
                                 base.add(side.scale(w)).add(0, h, 0));
-                        if (level.getBlockState(pos).isAir()) {
+                        if (level.getBlockState(pos).isAir()
+                                && com.omni.power.UltDestruction
+                                        .allowedAt(level, pos)) {
+                            com.omni.power.TempBlocks.register(
+                                    level, pos,
+                                    level.getBlockState(pos));
                             level.setBlock(pos, Blocks.COBBLESTONE.defaultBlockState(), 3);
                             placed.add(pos);
                             Fx.burst(level, stoneBits(), pos.getCenter(),
@@ -183,21 +207,23 @@ public class StonefistPower implements Power {
                             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
                             Fx.burst(level, stoneBits(), pos.getCenter(), 10, 0.35, 0.1);
                         }
+                        com.omni.power.TempBlocks
+                                .unregister(level, pos);
                     }
                     Fx.soundAt(level, base, SoundEvents.STONE_BREAK, 0.9f, 0.8f);
                 });
             }),
-            // Slot 3 - mastery 60. Charge-up (rock gathers), then a
+            // Slot 3 - tier 60. Charge-up (rock gathers), then a
             // huge boulder with dust spiral; impact = debris explosion,
             // crack spokes, dust rings, shake for everyone nearby.
             new Ability("Boulder Throw", 30f, 60, "Aim at a block: rip it out, it floats by your hand - LEFT CLICK throws it at your crosshair. {cast} again = drop (half stamina back). Sneak+{cast} = 2x2 chunk!", CastType.PULL,
-                    (player, scale, mastery) -> com.omni.power.BoulderThrow.cast(
-                            player, scale, mastery)),
-            // Slot 4 - mastery 85. ULT: leap skyward, then crash down
+                    (player, scale, powerTier) -> com.omni.power.BoulderThrow.cast(
+                            player, scale, powerTier)),
+            // Slot 4 - tier 85. ULT: leap skyward, then crash down
             // like a meteor. Huge AoE, debris fountain, massive shake.
-            new Ability("Meteor Fist", 40f, 85, "Leap up and crash down like a meteor. Ult: destroys blocks.", CastType.SLAM, (player, scale, mastery) -> {
+            new Ability("Meteor Fist", 40f, 85, "Leap up and crash down like a meteor. Ult: destroys blocks.", CastType.SLAM, (player, scale, powerTier) -> {
                 if (!(player.level() instanceof ServerLevel level)) return;
-                int tier = Fx.tier(mastery);
+                int tier = Fx.tier(powerTier);
                 Vec3 look = player.getLookAngle();
                 Fx.charge(player, stoneBits(), Fx.dust(0xB08968, 1.9f),
                         7, 3.0 * Fx.sizeMul(tier));
@@ -237,7 +263,7 @@ public class StonefistPower implements Power {
                         player.fallDistance = 0;
                         Vec3 center = player.position();
                         double radius = 7.5 * Fx.sizeMul(tier)
-                                * (mastery >= 100 ? 1.25 : 1.0);
+                                * 1.25;
                         for (LivingEntity e : AbilityUtil.nearby(player, center, radius)) {
                             AbilityUtil.hurt(player, e, 14f * scale); // ult AoE budget
                             Vec3 push = e.position().subtract(center).normalize().scale(2.0);
@@ -252,16 +278,14 @@ public class StonefistPower implements Power {
                         com.omni.power.UltDestruction.meteorImpact(level,
                                 center.add(0, 0.2, 0));
                         Fx.flash(level, center.add(0, 0.8, 0), 0xB08968, tier);
-                        Fx.burst(level, ParticleTypes.EXPLOSION, center.add(0, 0.8, 0),
-                                Fx.n(7, tier), 1.6, 0.0);
-                        Fx.burst(level, stoneBits(), center.add(0, 0.5, 0),
-                                Fx.n(150, tier), 1.9, 0.3);
+                                                Fx.burst(level, stoneBits(), center.add(0, 0.5, 0),
+                                Fx.n(50, tier), 1.9, 0.3);
                         Fx.burst(level, dirtBits(), center.add(0, 0.5, 0),
-                                Fx.n(100, tier), 1.7, 0.26);
+                                Fx.n(60, tier), 1.7, 0.26);
                         Fx.burst(level, cobbleBits(), center.add(0, 0.6, 0),
                                 Fx.n(60, tier), 1.5, 0.22);
                         Fx.burst(level, ParticleTypes.CLOUD, center.add(0, 0.6, 0),
-                                Fx.n(90, tier), 2.4, 0.15);
+                                Fx.n(50, tier), 2.4, 0.15);
                         Fx.spokes(level, dirtBits(), center.add(0, 0.15, 0), radius * 1.2, 14);
                         Fx.spokes(level, stoneBits(), center.add(0, 0.3, 0), radius, 11);
                         Fx.expandingRing(level, ParticleTypes.CLOUD,

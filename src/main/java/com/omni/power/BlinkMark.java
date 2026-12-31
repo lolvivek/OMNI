@@ -1,5 +1,7 @@
 package com.omni.power;
 
+import com.omni.registry.ModSounds;
+
 import com.omni.capability.OmniCapability;
 import com.omni.event.OmniLogic;
 import net.minecraft.ChatFormatting;
@@ -23,7 +25,7 @@ import java.util.UUID;
 /**
  * Voidwalker Blink + Blink Mark (v2.3.0, server manager).
  *
- * Blink range is much longer now and scales with mastery
+ * Blink range is much longer now and scales with tier
  * (18 blocks at M0 -> 32 at M100, was a flat 11).
  *
  * Blink Mark: SNEAK + aim at a mob/player + cast Blink = MARK
@@ -46,9 +48,9 @@ public final class BlinkMark {
     public static final double RANGE_M0 = 18.0;
     public static final double RANGE_M100 = 32.0;
 
-    /** Blink range by mastery: 18 (M0) -> 32 (M100), linear. */
-    public static double blinkRange(int mastery) {
-        int m = Math.max(0, Math.min(100, mastery));
+    /** Blink range by tier: 18 (M0) -> 32 (M100), linear. */
+    public static double blinkRange(int tier) {
+        int m = Math.max(0, Math.min(100, tier));
         return RANGE_M0 + (RANGE_M100 - RANGE_M0) * m / 100.0;
     }
 
@@ -90,17 +92,49 @@ public final class BlinkMark {
      * fully 3D - look up/down to blink up/down) until just before
      * a wall, so you never suffocate inside blocks.
      */
+    /** Ground-slide variant: a slightly downward aim must
+     *  blink along the ground, not into it (dev46 owner MP:
+     *  pitch-down first step collided, dest stayed = from,
+     *  effects only, no teleport). Pure, unit-tested. */
+    public static Vec3 slideCandidate(Vec3 from, Vec3 candidate) {
+        return new Vec3(candidate.x,
+                Math.max(candidate.y, from.y), candidate.z);
+    }
+
     static Vec3 blinkDest(ServerPlayer player, double range) {
         Vec3 look = player.getLookAngle();
         Vec3 from = player.position();
         Vec3 dest = from;
         for (double d = 1; d <= range; d += 0.5) {
             Vec3 candidate = from.add(look.scale(d));
-            if (!player.level().noCollision(player,
-                    player.getBoundingBox().move(candidate.subtract(from)))) {
-                break;
+            Vec3[] tries = {candidate,
+                    slideCandidate(from, candidate),
+                    slideCandidate(from, candidate).add(0, 0.5, 0),
+                    slideCandidate(from, candidate).add(0, 1.0, 0)};
+            Vec3 ok = null;
+            for (Vec3 t : tries) {
+                // Never tunnel through a floor/wall to the
+                // exact downward candidate below it.
+                if (t == candidate && candidate.y < from.y) {
+                    Vec3 eye = player.getEyePosition();
+                    var hit = player.level().clip(new ClipContext(
+                            eye, candidate.add(0,
+                                    player.getEyeHeight(), 0),
+                            ClipContext.Block.COLLIDER,
+                            ClipContext.Fluid.NONE, player));
+                    if (hit.getType() != HitResult.Type.MISS) {
+                        continue;
+                    }
+                }
+                if (player.level().noCollision(player,
+                        player.getBoundingBox()
+                                .move(t.subtract(from)))) {
+                    ok = t;
+                    break;
+                }
             }
-            dest = candidate;
+            if (ok == null) break;
+            dest = ok;
         }
         return dest;
     }
@@ -133,9 +167,9 @@ public final class BlinkMark {
     }
 
     /** Sneak-cast: mark the aimed target instead of teleporting. */
-    private static void tryMark(ServerPlayer player, int mastery) {
+    private static void tryMark(ServerPlayer player, int tier) {
         if (!(player.level() instanceof ServerLevel level)) return;
-        double range = blinkRange(mastery);
+        double range = blinkRange(tier);
         LivingEntity target = AbilityUtil.targetEntity(player, range);
         boolean bad = target == null
                 || target.getBbWidth() > 2.2f
@@ -148,7 +182,7 @@ public final class BlinkMark {
                     "Blink Mark: sneak + aim at a mob/player (max "
                     + (int) range + " blocks) to mark them!")
                     .withStyle(ChatFormatting.RED), true);
-            AbilityUtil.sound(player, SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.7f);
+            AbilityUtil.sound(player, ModSounds.POWER_DENY.get(), 0.6f, 0.7f);
             refund(player);
             return;
         }
@@ -198,15 +232,15 @@ public final class BlinkMark {
      * Blink ability entry point. Sneaking = mark, standing = blink
      * (and bring the marked target along, if any).
      */
-    public static void cast(ServerPlayer player, float scale, int mastery) {
+    public static void cast(ServerPlayer player, float scale, int powerTier) {
         if (!(player.level() instanceof ServerLevel level)) return;
         if (player.isShiftKeyDown()) {
-            tryMark(player, mastery);
+            tryMark(player, powerTier);
             return;
         }
-        int tier = Fx.tier(mastery);
+        int tier = Fx.tier(powerTier);
         Vec3 from = player.position();
-        Vec3 dest = blinkDest(player, blinkRange(mastery));
+        Vec3 dest = blinkDest(player, blinkRange(powerTier));
 
         Mark mark = MARKS.remove(player.getUUID());
         LivingEntity passenger = valid(mark) ? mark.target() : null;
@@ -223,14 +257,17 @@ public final class BlinkMark {
         for (double d = 1.6; d < dist; d += 2.2) {
             Vec3 ghost = from.lerp(dest, d / Math.max(0.1, dist));
             for (double y = 0.2; y <= 1.7; y += 0.5) {
-                level.sendParticles(Fx.dust(0x9B5DE5, 1.9f),
-                        ghost.x, ghost.y + y, ghost.z, 1, 0.15, 0.04, 0.15, 0.0);
+                com.omni.power.Fx.burst(level, Fx.dust(0x9B5DE5, 1.9f), new net.minecraft.world.phys.Vec3(ghost.x, ghost.y + y, ghost.z), 1, 0.15, 0.0);
             }
         }
         Fx.thickLine(level, ParticleTypes.PORTAL, Fx.dust(0x9B5DE5, 1.9f),
                 from.add(0, 1, 0), dest.add(0, 1, 0));
 
-        player.teleportTo(dest.x, dest.y, dest.z);
+        // dev44 multiplayer: connection teleport so the
+        // client confirms the new position (plain
+        // teleportTo rubber-banded on dedicated servers).
+        player.connection.teleport(dest.x, dest.y, dest.z,
+                player.getYRot(), player.getXRot());
         player.fallDistance = 0;
         VoidwalkerFx.explodeOut(level, dest, tier);
         Fx.shake(player, 0.2f, 6f, 8);
@@ -239,7 +276,14 @@ public final class BlinkMark {
 
         if (passenger != null) {
             passenger.stopRiding();
-            passenger.teleportTo(passengerDest.x, passengerDest.y, passengerDest.z);
+            if (passenger instanceof ServerPlayer sp) {
+                sp.connection.teleport(passengerDest.x,
+                        passengerDest.y, passengerDest.z,
+                        sp.getYRot(), sp.getXRot());
+            } else {
+                passenger.teleportTo(passengerDest.x,
+                        passengerDest.y, passengerDest.z);
+            }
             passenger.setDeltaMovement(Vec3.ZERO);
             passenger.fallDistance = 0;
             passenger.hurtMarked = true;
@@ -286,12 +330,9 @@ public final class BlinkMark {
                     .add(0, mark.target().getBbHeight() + 0.55, 0);
             for (int i = 0; i < 4; i++) {
                 double a = t + i * Math.PI / 2;
-                level.sendParticles(Fx.dust(0xC77DFF, 1.9f),
-                        above.x + Math.cos(a) * 0.35, above.y,
-                        above.z + Math.sin(a) * 0.35, 1, 0, 0, 0, 0);
+                com.omni.power.Fx.burst(level, Fx.dust(0xC77DFF, 1.9f), new net.minecraft.world.phys.Vec3(above.x + Math.cos(a) * 0.35, above.y, above.z + Math.sin(a) * 0.35), 1, 0, 0);
             }
-            level.sendParticles(ParticleTypes.PORTAL,
-                    above.x, above.y + 0.15, above.z, 2, 0.1, 0.05, 0.1, 0.0);
+            com.omni.power.Fx.burst(level, ParticleTypes.PORTAL, new net.minecraft.world.phys.Vec3(above.x, above.y + 0.15, above.z), 2, 0.1, 0.0);
         });
         dead.forEach(MARKS::remove);
     }

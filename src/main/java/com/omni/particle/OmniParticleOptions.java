@@ -36,16 +36,67 @@ public class OmniParticleOptions implements ParticleOptions {
     public final float rollSpeed;     // radians/tick spin
     public final float alpha;         // peak opacity 0..1
     public final double cx, cy, cz;   // centre for attract/swirl
+    /** Client-local only (never serialised, no protocol
+     *  change): cap rendered size by camera distance
+     *  (JetParticleMath.angularCap) so jet-stream sprites
+     *  trailing toward the third-person camera cannot
+     *  balloon into giant orbs. Set only by client-side
+     *  emitters (SuitFlames jets); network particles and
+     *  all ability effects keep the old near-camera cap. */
+    public final boolean angularCap;
+    /** Client-local only (never serialised): tighter
+     *  mote angular cap (JetParticleMath.moteAngularCap)
+     *  for beam/charge star motes, so white motes at a
+     *  palm near the eye cannot bubble in first person
+     *  (dev21 QA loop3). Set only by client emitters. */
+    public final boolean moteCap;
+
+    /**
+     * Near-camera size cap (dev14 QA fix): a particle's
+     * rendered size may not exceed a small fraction of its
+     * distance to the camera, so first-person cast motes
+     * spawning ~0.65 blocks from the eye cannot fill the
+     * screen as giant pixel blocks. Pure maths, unit-tested.
+     * At 0.65 blocks the cap is ~0.29; at ~4 blocks (third
+     *  person) it reaches 1.5 and no longer binds for
+     * longer binds for any normal Omni particle size.
+     */
+    public static float nearCameraCap(float size, double dist) {
+        if (!Float.isFinite(size) || size <= 0f) return 0f;
+        double d = Double.isFinite(dist) ? Math.max(0.0, dist) : 0.0;
+        return Math.min(size, (float) (0.06 + 0.36 * d));
+    }
 
     public OmniParticleOptions(ParticleType<OmniParticleOptions> type,
             int colorStart, int colorEnd, float size, int lifetime,
             int gravityMode, float gravity, float drag, float rollSpeed,
             float alpha, double cx, double cy, double cz) {
+        this(type, colorStart, colorEnd, size, lifetime, gravityMode,
+                gravity, drag, rollSpeed, alpha, cx, cy, cz, false);
+    }
+
+    public OmniParticleOptions(ParticleType<OmniParticleOptions> type,
+            int colorStart, int colorEnd, float size, int lifetime,
+            int gravityMode, float gravity, float drag, float rollSpeed,
+            float alpha, double cx, double cy, double cz,
+            boolean angularCap) {
+        this(type, colorStart, colorEnd, size, lifetime,
+                gravityMode, gravity, drag, rollSpeed, alpha,
+                cx, cy, cz, angularCap, false);
+    }
+
+    public OmniParticleOptions(ParticleType<OmniParticleOptions> type,
+            int colorStart, int colorEnd, float size, int lifetime,
+            int gravityMode, float gravity, float drag, float rollSpeed,
+            float alpha, double cx, double cy, double cz,
+            boolean angularCap, boolean moteCap) {
         this.type = type; this.colorStart = colorStart; this.colorEnd = colorEnd;
         this.size = size; this.lifetime = lifetime;
         this.gravityMode = gravityMode; this.gravity = gravity;
         this.drag = drag; this.rollSpeed = rollSpeed; this.alpha = alpha;
         this.cx = cx; this.cy = cy; this.cz = cz;
+        this.angularCap = angularCap;
+        this.moteCap = moteCap;
     }
 
     @Override public ParticleType<OmniParticleOptions> getType() { return type; }

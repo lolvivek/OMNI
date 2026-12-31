@@ -19,6 +19,13 @@ import java.util.Map;
  * mid-effect, on level load every stored original is restored
  * (only where the current block is air or a temp block, so a
  * block a player placed after a crash is never overwritten).
+ *
+ * dev12 destruction audit: EVERY temporary conversion now
+ * registers here (Meteor scorch, Ice Dash trail, Glacial
+ * Prison, Earth Wall, Warden sculk patch, suit ice/lava
+ * trail + suit light, Grapple Web cobweb) so a restart
+ * mid-effect can never permanently eat/convert a block.
+ * restoreAll therefore recognises all temp block types.
  */
 public class TempBlocks extends SavedData {
     private final Map<BlockPos, BlockState> originals = new HashMap<>();
@@ -46,11 +53,7 @@ public class TempBlocks extends SavedData {
         int restored = 0;
         for (var e : data.originals.entrySet()) {
             BlockState current = level.getBlockState(e.getKey());
-            if (current.isAir()
-                    || current.is(net.minecraft.world.level.block
-                            .Blocks.FROSTED_ICE)
-                    || current.is(net.minecraft.world.level.block
-                            .Blocks.ICE)) {
+            if (current.isAir() || isTempBlock(current)) {
                 level.setBlock(e.getKey(), e.getValue(), 3);
                 restored++;
             }
@@ -62,6 +65,25 @@ public class TempBlocks extends SavedData {
 
     /** Pure-ish count for tests/diagnostics. */
     public int size() { return originals.size(); }
+
+    /** Block types Omni places temporarily (dev12 list). */
+    private static boolean isTempBlock(BlockState state) {
+        return state.is(net.minecraft.world.level.block
+                        .Blocks.FROSTED_ICE)
+                || state.is(net.minecraft.world.level.block.Blocks.ICE)
+                || state.is(net.minecraft.world.level.block
+                        .Blocks.MAGMA_BLOCK)
+                || state.is(net.minecraft.world.level.block
+                        .Blocks.BLACKSTONE)
+                || state.is(net.minecraft.world.level.block.Blocks.SCULK)
+                || state.is(net.minecraft.world.level.block
+                        .Blocks.SCULK_CATALYST)
+                || state.is(net.minecraft.world.level.block
+                        .Blocks.COBBLESTONE)
+                || state.is(net.minecraft.world.level.block.Blocks.BASALT)
+                || state.is(net.minecraft.world.level.block.Blocks.COBWEB)
+                || state.is(net.minecraft.world.level.block.Blocks.LIGHT);
+    }
 
     @Override
     public CompoundTag save(CompoundTag tag) {

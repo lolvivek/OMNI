@@ -1,7 +1,8 @@
 # Power template — copy, paste, rename, register
 
+
 A new power is **one class + one registration line**. Everything else
-(scroll item, HUD, K screen, `/omni set`, mastery)
+(HUD, K screen, `/omni power set`)
 picks it up automatically.
 
 ## Step 1: create the class
@@ -45,8 +46,8 @@ public class FrostbitePower implements Power {
     @Override
     public List<Ability> abilities() {
         return List.of(
-            // ---- Slot 0: unlocked at mastery 0 ----
-            // new Ability(name, staminaCost, unlockMastery, "description", castType, action)
+            // ---- Slot 1 (slotTier 0 budget) ----
+            // new Ability(name, staminaCost, slotTier, "description", castType, action)
             // Description is optional (shown when hovering the move
             // on the K screen); omit it and the old form still works.
             // Cast type = body animation while casting (v1.6.0):
@@ -54,15 +55,14 @@ public class FrostbitePower implements Power {
             //   CastType.BUFF   self-buff - both hands up briefly
             //   CastType.CHARGE big attack/ult - both arms held up
             //                   while power gathers, thrust release
-            // Omit it and Omni guesses from unlockMastery
+            // Omit it and Omni guesses from slotTier
             // (<= 15 RAISE, above CHARGE). Needs:
             //   import com.omni.power.CastType;
             // The action runs on the SERVER. `scale` already includes
-            // the player's Power stat + mastery bonus (1.0x at M0,
+            // the player's Power stat + full-power scale,
             // 2.5x at M100): multiply your base damage by it.
-            // `mastery` is 0..100. Scale particle counts with
-            // Fx.n(base, Fx.tier(mastery)) so visuals tier up every
-            // 10 mastery like the starter powers.
+            // `powerTier` is always FULL_TIER (100, no mastery).
+            // Scale particles with Fx.n(base, Fx.tier(powerTier)).
             // Visual effects: use the Fx helpers (server-spawned
             // particles, everyone sees them). Fx.projectile = travelling
             // bolt (optional spiral dust trail); damage in the impact
@@ -71,8 +71,8 @@ public class FrostbitePower implements Power {
             // Fx.afterimage, Fx.lingerRing, Fx.afterglow, Fx.branches,
             // Fx.thickLine, Fx.spokes, Fx.aura, Fx.shake (screen shake),
             // Fx.schedule / Fx.repeat for timed effects.
-            new Ability("Ice Shard", 15f, 0, "Hurl a shard of ice at your target.", CastType.RAISE, (player, scale, mastery) -> {
-                int tier = Fx.tier(mastery);
+            new Ability("Ice Shard", 15f, 0, "Hurl a shard of ice at your target.", CastType.RAISE, (player, scale, powerTier) -> {
+                int tier = Fx.tier(powerTier);
                 AbilityUtil.sound(player, SoundEvents.GLASS_BREAK, 0.8f, 1.4f);
                 Fx.projectile(player, ParticleTypes.SNOWFLAKE, ParticleTypes.CLOUD,
                         2.0, 24, 8, (pos, hit) -> {
@@ -89,17 +89,17 @@ public class FrostbitePower implements Power {
                 });
             }),
 
-            // ---- Slot 1: unlocked at mastery 15 ----
-            new Ability("Frozen Armour", 25f, 15, "Armour of ice.", CastType.BUFF, (player, scale, mastery) -> {
+            // ---- Slot 2 (slotTier 15 budget) ----
+            new Ability("Frozen Armour", 25f, 15, "Armour of ice.", CastType.BUFF, (player, scale, powerTier) -> {
                 player.addEffect(new MobEffectInstance(
                         MobEffects.DAMAGE_RESISTANCE, 300, 1)); // 15s
                 AbilityUtil.particles(player, ParticleTypes.SNOWFLAKE,
                         player.getX(), player.getY() + 1, player.getZ(), 40, 0.5);
             }),
 
-            // ---- Slots 2/3: mastery 35 / 60 (add two more abilities) ----
-            // ---- Slot 4 (ult): unlocked at mastery 85 ----
-            new Ability("Blizzard", 50f, 85, "A storm of ice.", CastType.CHARGE, (player, scale, mastery) -> {
+            // ---- Slots 3/4 (slotTier 35 / 60 budgets) ----
+            // ---- Slot 5 ult (slotTier 85 budget) ----
+            new Ability("Blizzard", 50f, 85, "A storm of ice.", CastType.CHARGE, (player, scale, powerTier) -> {
                 for (LivingEntity e : AbilityUtil.nearby(player, player.position(), 8)) {
                     AbilityUtil.hurt(player, e, 10f * scale);
                     e.addEffect(new MobEffectInstance(
@@ -130,8 +130,8 @@ public class FrostbitePower implements Power {
 |---|---|
 | `name` | Shown on HUD, K screen, lock messages. |
 | `staminaCost` | Drained on use. Base max stamina is 100. No cooldowns by design. |
-| `unlockMastery` | Mastery level needed (cap 100). Convention: 0/15/35/60/85. |
-| `action` | `(player, scale, mastery) -> { ... }`, server-side only. |
+| `slotTier` | Cooldown/cast-pose budget only (0/15/35/60/85). NOT an unlock gate: no mastery system, all moves unlocked on awakening. |
+| `action` | `(player, scale, powerTier) -> { ... }`, server-side only. |
 
 ### Helpers you get (`AbilityUtil`)
 
@@ -139,7 +139,7 @@ public class FrostbitePower implements Power {
 AbilityUtil.targetEntity(player, range)   // mob near crosshair, or null
 AbilityUtil.targetBlock(player, range)    // BlockPos you're looking at
 AbilityUtil.nearby(player, center, radius)// List<LivingEntity> around a point
-AbilityUtil.hurt(player, target, damage)  // ability damage (mastery credit)
+AbilityUtil.hurt(player, target, damage)  // ability damage
 AbilityUtil.particles(player, type, x,y,z, count, spread)
 AbilityUtil.sound(player, sound, volume, pitch)
 ```
@@ -177,10 +177,10 @@ item checklist).
 ./gradlew runClient
 ```
 
-In game (cheats on): `/omni set frostbite`, then `/omni mastery 100`,
+In game (cheats on): `/omni power set @s winterfall`,
 press **V** to cycle abilities, **R** to use each one. Check stamina
-drains, HUD updates, and locked abilities unlock at mastery 15/35/60/85
-(`/omni mastery 0` to re-lock). Full routine: `docs/TESTING.md`.
+drains, HUD updates, and all 5 abilities work immediately
+(no mastery locks, no mastery command). Full routine: `docs/TESTING.md`.
 
 
 ## Particle effects for your power
@@ -190,11 +190,10 @@ to Fx helpers and they become additive glow emitters automatically
 (white-hot -> your colour -> dark smoke). Mix vanilla particles for
 debris. Design one silhouette per ability (ring/vortex/cone/spokes),
 ults get `Fx.charge(...)` anticipation + `Fx.flash` + linger, counts
-scaled with `Fx.n(base, Fx.tier(mastery))`. For full control use
+scaled with `Fx.n(base, Fx.tier(powerTier))`. For full control use
 `Fx.emit(...)` with an `EmitterPacket` shape.
 
-## Moves (v2.1.0 - no skill tree)
+## Moves (no skill tree, no mastery)
 
-Give your power 5 abilities unlocking at mastery 0/15/35/60/85
-(ult last). No branching, no choices - moves simply unlock by
-mastery. Icons: `ability/<id>_0..4.png` in list order.
+Give your power 5 abilities with slotTier budgets 0/15/35/60/85 (all unlocked immediately, no mastery)
+(ult last). No branching, no choices, no unlock gates. Icons: `ability/<id>_0..4.png` in list order.

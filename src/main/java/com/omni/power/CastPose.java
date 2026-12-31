@@ -1,25 +1,42 @@
 package com.omni.power;
 
 /**
- * Pure maths for casting-animation arm poses (v1.6.0). No Minecraft
- * imports on purpose: the client renderer applies these rotations,
- * and the unit tests can verify the curves without a game.
+ * Pure maths for casting-animation poses (dev12 remake).
+ * No Minecraft imports: the client renderer applies these
+ * rotations and unit tests verify the curves headless.
  *
- * Rotation convention (Minecraft model parts): xRot 0 = arm hanging
- * down, xRot -PI/2 = arm pointing forward, xRot -PI = arm straight
- * up. zRot tilts the arm sideways (negative = right arm outward,
- * positive = left arm outward).
+ * Rotation convention (vanilla model parts, verified
+ * against HumanoidModel.setupAnim + dev6 suit proof):
+ * xRot 0 = arm hanging, -PI/2 = pointing forward,
+ * -PI = straight up, positive = behind the body.
+ * zRot: RIGHT arm outward is POSITIVE, LEFT arm outward
+ * is NEGATIVE. (Pre-dev12 this file had z signs inverted:
+ * SPREAD/ROAR/SPIN/BUFF arms crossed INWARD and hit the
+ * render clamp - the "cheap/backwards" look. Tests now
+ * pin the correct signs.)
  *
- * {@code blend} is how strongly the pose overrides the vanilla arm
- * animation (0 = fully vanilla walk/idle swing, 1 = fully casting
- * pose). It fades in/out at the ends so the arm never snaps.
+ * Timing language (gameplay is instant, visual catches
+ * up - never the other way round):
+ *   click moves: 2-3t anticipation (small opposite coil),
+ *     2-3t action with easeOutExpo snap + overshoot past
+ *     the peak, follow-through settle, eased recover.
+ *     Peak lands tick 4-6, not 8-11 like the old curves.
+ *   charge/ult moves (CHARGE/SPREAD/GROW): the server
+ *     effect itself is scheduled ~8t out behind gather
+ *     FX, so anticipation IS the charge: pose coils and
+ *     shake/glow grow (capped, deterministic - partial
+ *     tick age, no per-frame random jitter) until the
+ *     release snap at tick 8-11.
+ *   hold moves: holdFrame() is the locked tension frame
+ *     the client freezes on (plus breathing/tremble)
+ *     while the server hold lasts; see CastAnimations.
  */
 public final class CastPose {
 
     /**
-     * One frame of FULL-BODY pose (v3.2.0 studio overhaul):
-     * arms + torso lean/twist + head + legs + crouch drop.
-     * leftArmUsed=false means leave left arm vanilla.
+     * One frame of FULL-BODY pose: arms + torso lean/twist
+     * + head + legs + crouch drop.
+     * leftArmUsed=false means leave the left arm vanilla.
      */
     public record Pose(float rightX, float rightZ,
                        float leftX, float leftZ,
@@ -36,401 +53,367 @@ public final class CastPose {
         }
     }
 
+    private CastPose() {}
+
+    // ---------- keyframe tracks ----------
+    // Key: tick, rightX, rightZ, leftX, leftZ, ease-to-next.
+    // Eases: 0 in-out (coil/recover), 1 out-expo (action
+    // snap: most travel in the first tick, decelerating
+    // into the overshoot peak), 2 out-cubic (settle),
+    // 3 in-cubic (crash down / yank acceleration).
+    private record Key(float t, float rX, float rZ,
+                       float lX, float lZ, int ease) {}
+
+    private static Key k(float t, float rX, float rZ,
+                         float lX, float lZ, int ease) {
+        return new Key(t, rX, rZ, lX, lZ, ease);
+    }
+
+    /** Symmetric two-arm key: left mirrors right z. */
+    private static Key s(float t, float x, float z, int ease) {
+        return new Key(t, x, z, x, -z, ease);
+    }
+
+    private static Pose track(Key[] keys, float age,
+                              float duration, boolean leftUsed) {
+        Key a = keys[0], b = keys[keys.length - 1];
+        for (int i = 0; i < keys.length - 1; i++) {
+            if (age <= keys[i + 1].t()) {
+                a = keys[i];
+                b = keys[i + 1];
+                break;
+            }
+        }
+        float span = Math.max(0.001f, b.t() - a.t());
+        float u = clamp01((age - a.t()) / span);
+        float e = switch (a.ease()) {
+            case 1 -> easeOutExpo(u);
+            case 2 -> easeOutCubic(u);
+            case 3 -> easeInCubic(u);
+            default -> easeInOutCubic(u);
+        };
+        return new Pose(lerp(a.rX(), b.rX(), e),
+                lerp(a.rZ(), b.rZ(), e),
+                lerp(a.lX(), b.lX(), e),
+                lerp(a.lZ(), b.lZ(), e),
+                leftUsed, envelope(age, duration, 1.5f, 3.5f));
+    }
+
+    /** Pose at {@code ageTicks} (fractional, partial ticks). */
+    public static Pose at(CastType type, float ageTicks) {
+        float age = Math.max(0f, ageTicks);
+        return switch (type) {
+            // RAISE: coil down/back 2t, snap up-forward.
+            case RAISE -> track(new Key[]{
+                    k(0, 0, 0, 0, 0, 0),
+                    k(2, 0.35f, 0.30f, 0, 0, 1),
+                    k(4, -2.78f, 0.20f, 0, 0, 2),
+                    k(6, -2.55f, 0.26f, 0, 0, 0),
+                    k(10, 0, 0.05f, 0, 0, 0)}, age, 10f, false);
+            // BUFF: gather low+wide, explode both arms up.
+            case BUFF -> track(new Key[]{
+                    s(0, 0, 0, 0),
+                    s(2.5f, -0.50f, 0.68f, 1),
+                    s(5, -3.00f, 0.52f, 2),
+                    s(8, -2.88f, 0.60f, 0),
+                    s(12, 0, 0.05f, 0)}, age, 12f, true);
+            // CHARGE (ult): raise+gather to tick 8 (server
+            // effect lands there), thrust overshoot, settle.
+            case CHARGE -> shake(track(new Key[]{
+                    s(0, 0, 0, 0),
+                    s(3, -1.25f, 0.52f, 0),
+                    s(8, -3.02f, 0.36f, 1),
+                    s(10.5f, -1.28f, 0.08f, 2),
+                    s(13, -1.46f, 0.14f, 0),
+                    s(20, 0, 0.05f, 0)}, age, 20f, true),
+                    chargeAmount(type, age), age);
+            // PUNCH: windup 3t, strike peak tick 5 with
+            // overshoot, heavy hold, recover. Left guard
+            // counter-pulls as the right extends.
+            case PUNCH -> track(new Key[]{
+                    k(0, 0, 0.05f, -0.20f, -0.20f, 0),
+                    k(3, 0.55f, -0.12f, -0.68f, -0.28f, 1),
+                    k(5, -1.74f, 0.06f, 0.42f, -0.34f, 2),
+                    k(7, -1.58f, 0.10f, 0.34f, -0.30f, 0),
+                    k(11, -1.58f, 0.10f, 0.30f, -0.28f, 0),
+                    k(15, -0.65f, 0.12f, 0.10f, -0.15f, 0),
+                    k(18, 0, 0.05f, 0, -0.05f, 0)}, age, 18f, true);
+            // POINT: pull to ribs, snap point, hold aim.
+            case POINT -> track(new Key[]{
+                    k(0, 0, 0.05f, 0, -0.05f, 0),
+                    k(2, 0.42f, 0.38f, -0.30f, -0.20f, 1),
+                    k(4, -1.72f, 0.04f, 0.40f, -0.38f, 2),
+                    k(6, -1.58f, 0.08f, 0.34f, -0.32f, 0),
+                    k(8, -1.58f, 0.08f, 0.30f, -0.30f, 0),
+                    k(12, 0, 0.05f, 0, -0.05f, 0)}, age, 12f, true);
+            // PUSH: gather at chest, both palms thrust.
+            case PUSH -> track(new Key[]{
+                    s(0, 0, 0.05f, 0),
+                    s(3, -0.78f, 0.48f, 1),
+                    s(5.5f, -1.74f, 0.06f, 2),
+                    s(8, -1.58f, 0.12f, 0),
+                    s(11, -1.52f, 0.14f, 0),
+                    s(16, 0, 0.05f, 0)}, age, 16f, true);
+            // SLAM: crouch coil, arms overhead, CRASH down
+            // (in-cubic acceleration), ground bounce settle.
+            case SLAM -> track(new Key[]{
+                    s(0, 0, 0.05f, 0),
+                    s(2, 0.32f, 0.52f, 1),
+                    s(5, -3.05f, 0.30f, 3),
+                    s(7.5f, -0.42f, 0.58f, 2),
+                    s(9, -0.64f, 0.50f, 0),
+                    s(13, -0.58f, 0.48f, 0),
+                    s(18, 0, 0.05f, 0)}, age, 18f, true);
+            // SPREAD (ult): cross-in gather+shake to tick 8,
+            // explode WIDE (right z +, left z -), hold.
+            case SPREAD -> shake(track(new Key[]{
+                    s(0, 0, 0.05f, 0),
+                    s(3, -0.62f, -0.38f, 0),
+                    s(8, -0.85f, -0.48f, 1),
+                    s(10.5f, -1.58f, 1.04f, 2),
+                    s(13, -1.42f, 0.92f, 0),
+                    s(16, -1.45f, 0.94f, 0),
+                    s(22, 0, 0.05f, 0)}, age, 22f, true),
+                    chargeAmount(type, age), age);
+            // PULL: reach snap, grip, yank back overshoot.
+            case PULL -> track(new Key[]{
+                    s(0, 0, 0.05f, 0),
+                    s(3, -1.72f, 0.20f, 2),
+                    s(5, -1.56f, 0.28f, 3),
+                    s(8, 0.40f, 0.58f, 2),
+                    s(10, 0.22f, 0.48f, 0),
+                    s(14, 0.10f, 0.30f, 0),
+                    s(18, 0, 0.05f, 0)}, age, 18f, true);
+            // SPIN/dash: arms sweep back+out like wings.
+            case SPIN -> track(new Key[]{
+                    s(0, 0, 0.05f, 0),
+                    s(2.5f, 0.54f, 0.90f, 2),
+                    s(5, 0.48f, 0.84f, 0),
+                    s(9, 0.48f, 0.82f, 0),
+                    s(14, 0, 0.05f, 0)}, age, 14f, true);
+            // SKY: dip, right arm shoots straight up, call
+            // held with capped tremble, lower.
+            case SKY -> shake(track(new Key[]{
+                    k(0, 0, 0.05f, 0, -0.05f, 0),
+                    k(2, -0.55f, 0.42f, 0.18f, -0.25f, 1),
+                    k(4.5f, -3.08f, 0.12f, 0.44f, -0.48f, 2),
+                    k(7, -3.00f, 0.16f, 0.38f, -0.42f, 0),
+                    k(13, -3.00f, 0.16f, 0.36f, -0.40f, 0),
+                    k(20, 0, 0.05f, 0, -0.05f, 0)}, age, 20f, true),
+                    chargeAmount(type, age) * 0.6f, age);
+            // ROAR: inhale cross-in, throw claws open wide.
+            case ROAR -> track(new Key[]{
+                    s(0, 0, 0.05f, 0),
+                    s(3, -0.42f, -0.32f, 1),
+                    s(6, -0.98f, 0.94f, 2),
+                    s(9, -0.86f, 0.84f, 0),
+                    s(14, -0.88f, 0.86f, 0),
+                    s(20, 0, 0.05f, 0)}, age, 20f, true);
+            // GROW (Wood ult): crouch palms-to-earth, rise
+            // overhead, branches open + gentle sway.
+            case GROW -> track(new Key[]{
+                    s(0, 0, 0.05f, 0),
+                    s(4, -0.42f, 0.62f, 0),
+                    s(10, -2.98f, 0.60f, 2),
+                    s(14, -3.05f, 0.74f, 0),
+                    s(19, -3.02f, 0.70f, 0),
+                    s(24, 0, 0.05f, 0)}, age, 24f, true);
+            // THROW (owner reference): right arm only,
+            // elbow-out windup, release tick 5, follow
+            // through across the body.
+            case THROW -> track(new Key[]{
+                    k(0, -0.30f, 0.15f, 0, 0, 0),
+                    k(3, 0.45f, 0.60f, 0, 0, 1),
+                    k(5, -1.70f, -0.06f, 0, 0, 2),
+                    k(8, -0.72f, -0.32f, 0, 0, 0),
+                    k(12, -0.30f, -0.10f, 0, 0, 0),
+                    k(16, 0, 0.05f, 0, 0, 0)}, age, 16f, false);
+            // CATCH: extend palm-open, grab snap, pull in.
+            case CATCH -> track(new Key[]{
+                    k(0, -0.25f, 0.10f, 0, 0, 0),
+                    k(3, -1.60f, 0.04f, 0, 0, 2),
+                    k(5, -1.40f, 0.00f, 0, 0, 0),
+                    k(8, -0.66f, -0.44f, 0, 0, 0),
+                    k(11, -0.45f, -0.25f, 0, 0, 0),
+                    k(14, 0, 0.05f, 0, 0, 0)}, age, 14f, false);
+            // GRAPPLE: arms shoot to the vine and LOCK
+            // under tension (client holds this frame for
+            // the whole server hold - see holdFrame).
+            case GRAPPLE -> track(new Key[]{
+                    s(0, 0, 0.05f, 0),
+                    s(3, -1.68f, 0.16f, 2),
+                    s(5, -1.56f, 0.18f, 0),
+                    s(27, -1.56f, 0.18f, 0),
+                    s(32, 0, 0.05f, 0)}, age, 32f, true);
+        };
+    }
+
+    /** Capped deterministic tremble while charging:
+     *  amplitude grows with charge^2, hard cap 0.06 rad,
+     *  smooth in partial-tick age (never jitter). */
+    private static Pose shake(Pose p, float charge, float age) {
+        if (charge <= 0.01f) return p;
+        float amp = 0.06f * charge * charge;
+        float sx = (float) Math.sin(age * 2.7f) * amp;
+        float sz = (float) Math.cos(age * 3.3f) * amp * 0.7f;
+        return new Pose(p.rightX() + sx, p.rightZ() + sz,
+                p.leftX() + sx, p.leftZ() - sz,
+                p.leftArmUsed(), p.blend());
+    }
+
+    /** Tick the action peak lands (visual sync point). */
+    public static float peakTick(CastType type) {
+        return switch (type) {
+            case RAISE, POINT -> 4f;
+            case BUFF, PUNCH, THROW, CATCH -> 5f;
+            case PUSH -> 5.5f;
+            case ROAR -> 6f;
+            case SLAM -> 7.5f;
+            case PULL -> 8f;
+            case CHARGE, SPREAD -> 10.5f;
+            case SKY -> 4.5f;
+            case SPIN -> 2.5f;
+            case GROW -> 10f;
+            case GRAPPLE -> 3f;
+        };
+    }
+
+    /** Locked tension frame for hold/channel moves: the
+     *  client freezes age here (plus breathing) until the
+     *  server hold ends, then resumes the recover tail. */
+    public static float holdFrame(CastType type) {
+        return switch (type) {
+            case GRAPPLE -> 6f;
+            case PULL -> 5f;      // grip, before the yank
+            case POINT -> 6f;     // aim held
+            case PUSH -> 8f;      // palms-out brace
+            case CHARGE -> 13f;   // post-thrust brace
+            case SPREAD, ROAR -> 14f;
+            case SKY -> 9f;
+            case GROW -> 16f;
+            case BUFF -> 7f;
+            case RAISE -> 5f;
+            case SLAM -> 11f;
+            case PUNCH -> 9f;
+            case SPIN -> 7f;
+            case THROW -> 6f;
+            case CATCH -> 9f;
+        };
+    }
+
+    /** Charge build-up 0..1 for glow/particles/shake.
+     *  Only gather-style clips charge; click moves are 0
+     *  (their effect already fired - no fake wind-up). */
+    public static float chargeAmount(CastType type, float age) {
+        return switch (type) {
+            case CHARGE, SPREAD -> ramp(age, 2f, 8f)
+                    * (age < 10.5f ? 1f
+                            : Math.max(0f, 1f - (age - 10.5f) / 3f));
+            case GROW -> ramp(age, 3f, 10f)
+                    * (age < 14f ? 1f
+                            : Math.max(0f, 1f - (age - 14f) / 5f));
+            case SKY -> ramp(age, 2f, 7f)
+                    * (age < 13f ? 1f
+                            : Math.max(0f, 1f - (age - 13f) / 4f));
+            case BUFF, ROAR -> ramp(age, 0f, 5f)
+                    * Math.max(0f, 1f - Math.max(0f, age - 8f) / 4f);
+            default -> 0f;
+        };
+    }
+
+    private static float ramp(float age, float from, float to) {
+        return smoothstep((age - from) / Math.max(0.001f, to - from));
+    }
+
     /**
-     * Full-body clip frame: arm keyframes from the pose family,
-     * body/head/legs driven by anticipation (wind opposite) ->
-     * action (twist/lean through) -> follow-through -> recover.
-     * Eased curves only; partial-tick age = no jitter.
+     * Full-body clip frame: arm keyframes from the pose
+     * family; torso/head/legs coil opposite during
+     * anticipation, whip through at the peak, settle into
+     * the follow-through, then recover. All phase curves
+     * keyed off peakTick so body and arms land together.
      */
     public static Pose fullBody(AnimClips.Clip clip, float age) {
         Pose arms = at(clip.type(), age);
         float dur = clip.type().durationTicks;
-        float t = clamp01(age / dur);
-        // Anticipation-action-recover envelope (smootherstep in/out)
-        float env = smoothstep(Math.min(1f, t / 0.25f))
-                * (1f - smoothstep(Math.max(0f, (t - 0.75f) / 0.25f)));
-        // Twist: wind up opposite, whip through, settle.
-        float twistCurve = (float) Math.sin(t * Math.PI * 2f - Math.PI / 2f);
-        float bodyY = clip.twist() * twistCurve * env;
-        float bodyX = clip.lean() * env
-                - clip.lean() * 0.4f * smoothstep(
-                        Math.min(1f, t / 0.2f))
-                        * (1f - smoothstep(Math.max(0f,
-                                (t - 0.2f) / 0.2f)));
-        float crouch = (clip.type() == CastType.THROW
-                || clip.type() == CastType.CATCH)
-                ? 0.02f * env : clip.crouch() * env;
-        // Legs: staggered stance, front leg bends into action,
-        // back leg braces; spread grows with crouch.
+        float peak = peakTick(clip.type());
+        // Anticipation coil: builds to peak*0.55, releases
+        // as the action snaps through.
+        float anticip = smoothstep(age / Math.max(1f, peak * 0.55f))
+                * (1f - smoothstep((age - peak * 0.55f)
+                        / Math.max(1f, peak * 0.45f)));
+        // Action weight: snaps in at the peak, holds
+        // through follow-through, eases out over recover.
+        float action = smoothstep((age - peak * 0.45f)
+                        / Math.max(1f, peak * 0.55f))
+                * (1f - smoothstep((age - dur * 0.72f)
+                        / Math.max(1f, dur * 0.28f)));
         boolean subtle = clip.type() == CastType.THROW
                 || clip.type() == CastType.CATCH;
-        float stance = subtle ? env * 0.06f
-                : env * (0.35f + clip.crouch());
-        float rightLegX = -stance * 0.9f;
-        float leftLegX = stance * 0.7f;
-        float legSpread = subtle ? 0.03f
-                : 0.06f + clip.crouch() * 0.35f * env;
-        // Head counter-rotates torso (eyes stay on target),
-        // dips with crouch, lifts on sky/roar/grow.
+        float bodyScale = subtle ? 0.35f : 1f;
+        // Twist: coil opposite, whip through past neutral
+        // at the peak, settle at a third of the whip.
+        float whip = action * (0.35f + 0.65f * (float) Math.exp(
+                -Math.max(0f, age - peak) / 4f));
+        float bodyY = clip.twist() * bodyScale * 1.18f
+                * (-0.55f * anticip + whip);
+        // Lean: slight back-coil, then lean INTO the move.
+        float bodyX = clip.lean() * bodyScale * 1.12f
+                * (action - 0.35f * anticip);
+        float crouch = (subtle ? 0.02f : clip.crouch())
+                * Math.max(anticip * 0.8f, action);
+        // Staggered brace stance, planted as action lands.
+        // Leg z: right outward +, left outward - (vanilla).
+        float stance = (subtle ? 0.06f : 0.35f + clip.crouch())
+                * Math.max(anticip * 0.6f, action);
+        float legSpread = (subtle ? 0.03f
+                : 0.05f + clip.crouch() * 0.35f)
+                * Math.max(anticip * 0.6f, action);
+        // Head counter-rotates the torso (eyes stay on
+        // target), lifts on sky/roar/grow, drops on slam.
         float headY = -bodyY * 0.65f;
         float headX = switch (clip.type()) {
-            case SKY, ROAR, GROW, SPREAD -> -0.35f * env;
-            case SLAM -> 0.45f * env;
-            default -> clip.lean() * 0.5f * env;
+            case SKY, ROAR, GROW, SPREAD -> -0.35f * action;
+            case SLAM -> 0.45f * action - 0.15f * anticip;
+            default -> clip.lean() * 0.5f * action
+                    - 0.08f * anticip;
         };
         float a = clip.amp();
-        // Human joint limits (v3.3.0 mode-switch bug fix):
-        // amp scaling must never bend arms backwards - pitch
-        // capped just past straight-up / 49deg behind body,
-        // roll capped at 66deg outward.
+        // Human joint limits: amp scaling must never bend
+        // arms backwards or cross them through the torso.
         return new Pose(clampArmX(arms.rightX() * a),
-                clampArmZ(arms.rightZ() * a),
+                clampArmZ(arms.rightZ() * a, true),
                 clampArmX(arms.leftX() * a),
-                clampArmZ(arms.leftZ() * a),
+                clampArmZ(arms.leftZ() * a, false),
                 arms.leftArmUsed(), arms.blend(),
                 bodyX, bodyY, headX, headY,
-                rightLegX, -legSpread, leftLegX, legSpread,
+                -stance * 0.9f, legSpread,
+                stance * 0.7f, -legSpread,
                 crouch);
     }
 
     private static final float PI = (float) Math.PI;
     /** Arm pitch limits: -3.05 (just past straight up) ..
-     *  +0.85 (49deg behind the body). */
+     *  +0.55 (31deg behind the body). */
     public static final float ARM_X_MIN = -3.05f;
-    public static final float ARM_X_MAX = 0.55f; // 31deg behind body max
-    /** Arm roll limit: 66deg outward either side. */
-    public static final float ARM_Z_MAX = 1.05f;
+    public static final float ARM_X_MAX = 0.55f;
+    /** Arm roll: outward <=60deg, inward cross <=23deg. */
+    public static final float ARM_Z_OUT = 1.05f;
+    public static final float ARM_Z_IN = 0.40f;
 
     public static float clampArmX(float x) {
         return Math.max(ARM_X_MIN, Math.min(ARM_X_MAX, x));
     }
 
+    /** Side-aware roll clamp (right outward +, left -). */
+    public static float clampArmZ(float z, boolean right) {
+        return right
+                ? Math.max(-ARM_Z_IN, Math.min(ARM_Z_OUT, z))
+                : Math.max(-ARM_Z_OUT, Math.min(ARM_Z_IN, z));
+    }
+
+    /** Legacy symmetric clamp, kept for old callers. */
     public static float clampArmZ(float z) {
-        return Math.max(-ARM_Z_MAX, Math.min(ARM_Z_MAX, z));
-    }
-
-    private CastPose() {}
-
-    /** Pose at {@code ageTicks} (can be fractional, for partial ticks). */
-    public static Pose at(CastType type, float ageTicks) {
-        return switch (type) {
-            case RAISE -> raise(ageTicks);
-            case BUFF -> buff(ageTicks);
-            case CHARGE -> charge(ageTicks);
-            case PUNCH -> punch(ageTicks);
-            case POINT -> point(ageTicks);
-            case PUSH -> push(ageTicks);
-            case SLAM -> slam(ageTicks);
-            case SPREAD -> spread(ageTicks);
-            case PULL -> pull(ageTicks);
-            case SPIN -> spin(ageTicks);
-            case SKY -> sky(ageTicks);
-            case ROAR -> roar(ageTicks);
-            case GROW -> grow(ageTicks);
-            case THROW -> throwPose(ageTicks);
-            case CATCH -> catchPose(ageTicks);
-        };
-    }
-
-    /** Small attack: one hand raised up-forward, cast, lowered. */
-    private static Pose raise(float age) {
-        // 0-3 raise (ease out), 3-6 hold with a tiny bob, 6-10 lower.
-        float up;
-        if (age < 3f) up = easeOutCubic(age / 3f);
-        else if (age < 6f) up = 1f + 0.03f * (float) Math.sin((age - 3f) * 2.1f);
-        else up = 1f - easeInOutCubic((age - 6f) / 4f);
-        float blend = envelope(age, 10f, 2f, 3f);
-        return new Pose(-2.6f * up, -0.25f * up, 0f, 0f, false, blend);
-    }
-
-    /** Self-buff: both hands raised out to the sides, then lowered. */
-    private static Pose buff(float age) {
-        // 0-4 raise, 4-8 hold, 8-12 lower.
-        float up;
-        if (age < 4f) up = easeOutCubic(age / 4f);
-        else if (age < 8f) up = 1f + 0.02f * (float) Math.sin((age - 4f) * 1.8f);
-        else up = 1f - easeInOutCubic((age - 8f) / 4f);
-        float blend = envelope(age, 12f, 2f, 3f);
-        return new Pose(-2.9f * up, -0.55f * up,
-                        -2.9f * up,  0.55f * up, true, blend);
-    }
-
-    /**
-     * Big attack: both arms raised and held while power gathers
-     * (shake grows as the charge builds), then thrust forward on
-     * release, then recover. Release starts at tick 9, matching the
-     * 7-8 tick gather particle FX + a beat.
-     */
-    private static Pose charge(float age) {
-        float x, z;
-        if (age < 5f) {
-            // Raise both arms overhead.
-            float up = easeOutCubic(age / 5f);
-            x = -3.0f * up;
-            z = 0.35f * up;
-        } else if (age < 9f) {
-            // Hold + shaking intensity ramp.
-            float intensity = (age - 5f) / 4f; // 0..1
-            float shake = (float) Math.sin(age * 2.4f) * 0.07f * intensity * intensity;
-            x = -3.0f + shake;
-            z = 0.35f + (float) Math.cos(age * 2.9f) * 0.05f * intensity * intensity;
-        } else if (age < 13f) {
-            // Release thrust: arms slam forward/down to pointing ahead.
-            float t = easeInCubic((age - 9f) / 4f);
-            x = lerp(-3.0f, -1.35f, t);
-            z = lerp(0.35f, 0.12f, t);
-        } else {
-            // Recover to sides.
-            float t = easeInOutCubic((age - 13f) / 7f);
-            x = lerp(-1.35f, 0f, t);
-            z = lerp(0.12f, 0f, t);
-        }
-        float blend = envelope(age, 20f, 2f, 4f);
-        return new Pose(x, -z, x, z, true, blend);
-    }
-
-    /**
-     * Real punch (v2.3.0): right arm pulls BACK behind the body
-     * (xRot positive = behind), then slams straight FORWARD
-     * (xRot -PI/2 = pointing ahead), holds extended, recovers.
-     * Hit lands at tick ~5, at full extension. Left arm
-     * counter-pulls back while the right extends, like a boxer.
-     */
-    private static Pose punch(float age) {
-        float rightX, leftX;
-        if (age < 4f) {
-            // Windup: pull the fist back + up slightly.
-            float t = easeOutCubic(age / 4f);
-            rightX = lerp(0f, 0.60f, t);
-            leftX = lerp(0f, -0.55f, t); // guard hand forward
-        } else if (age < 6f) {
-            // Extension: fist slams forward, fast.
-            float t = easeInCubic((age - 4f) / 2f);
-            rightX = lerp(0.60f, -1.62f, t);
-            leftX = lerp(-0.55f, 0.30f, t); // counter-pull
-        } else if (age < 11f) {
-            // Hold extended with a tiny settle (heavy fist).
-            rightX = -1.62f + 0.04f * (float) Math.sin((age - 6f) * 2.2f);
-            leftX = 0.30f;
-        } else {
-            // Recover to sides.
-            float t = easeInOutCubic((age - 11f) / 7f);
-            rightX = lerp(-1.62f, 0f, t);
-            leftX = lerp(0.30f, 0f, t);
-        }
-        float blend = envelope(age, 18f, 1.5f, 3f);
-        // Right arm tucked in toward centre as it extends.
-        float rightZ = rightX < -1f ? 0.12f : -0.18f;
-        return new Pose(rightX, rightZ, leftX, 0.22f, true, blend);
-    }
-
-
-    // ---- v2.8.0 per-move poses. All eased, blend envelope
-    // fades in/out so nothing snaps or jitters. ----
-
-    /** POINT: right arm snaps forward pointing, left back. */
-    private static Pose point(float age) {
-        float t;
-        if (age < 3f) t = easeOutCubic(age / 3f);
-        else if (age < 8f) t = 1f;
-        else t = 1f - easeInOutCubic((age - 8f) / 4f);
-        return new Pose(-1.62f * t, 0.10f * t,
-                0.35f * t, 0.30f * t, true,
-                envelope(age, 12f, 1.5f, 3f));
-    }
-
-    /** PUSH: both hands pull to chest, thrust forward together. */
-    private static Pose push(float age) {
-        float x, z;
-        if (age < 5f) { // gather at chest
-            float t = easeOutCubic(age / 5f);
-            x = lerp(0f, -0.85f, t); z = lerp(0f, 0.38f, t);
-        } else if (age < 8f) { // thrust
-            float t = easeInCubic((age - 5f) / 3f);
-            x = lerp(-0.85f, -1.62f, t); z = lerp(0.38f, 0.10f, t);
-        } else if (age < 11f) { x = -1.62f; z = 0.10f; }
-        else {
-            float t = easeInOutCubic((age - 11f) / 5f);
-            x = lerp(-1.62f, 0f, t); z = lerp(0.10f, 0f, t);
-        }
-        return new Pose(x, -z, x, z, true,
-                envelope(age, 16f, 2f, 3f));
-    }
-
-    /** SLAM: arms overhead, crash down to the ground. */
-    private static Pose slam(float age) {
-        float x, z;
-        if (age < 6f) {
-            float t = easeOutCubic(age / 6f);
-            x = lerp(0f, -3.05f, t); z = lerp(0f, 0.30f, t);
-        } else if (age < 9f) { // slam down fast
-            float t = easeInCubic((age - 6f) / 3f);
-            x = lerp(-3.05f, -0.55f, t); z = lerp(0.30f, 0.45f, t);
-        } else if (age < 13f) { // crouched hold, tiny settle
-            x = -0.55f + 0.03f * (float) Math.sin((age - 9f) * 2f);
-            z = 0.45f;
-        } else {
-            float t = easeInOutCubic((age - 13f) / 5f);
-            x = lerp(-0.55f, 0f, t); z = lerp(0.45f, 0f, t);
-        }
-        return new Pose(x, -z, x, z, true,
-                envelope(age, 18f, 2f, 3f));
-    }
-
-    /** SPREAD (ult): arms cross in, explode wide open. */
-    private static Pose spread(float age) {
-        float x, z;
-        if (age < 7f) { // gather: arms crossed low, shaking ramp
-            float t = easeOutCubic(age / 7f);
-            float shake = (float) Math.sin(age * 2.6f) * 0.05f * t * t;
-            x = lerp(0f, -0.7f, t) + shake;
-            z = lerp(0f, -0.55f, t); // inward cross
-        } else if (age < 11f) { // EXPLODE wide
-            float t = easeOutCubic((age - 7f) / 4f);
-            x = lerp(-0.7f, -1.45f, t);
-            z = lerp(-0.55f, 1.05f, t); // far outward
-        } else if (age < 16f) { // hold wide, power pouring out
-            x = -1.45f + 0.04f * (float) Math.sin((age - 11f) * 1.9f);
-            z = 1.05f;
-        } else {
-            float t = easeInOutCubic((age - 16f) / 6f);
-            x = lerp(-1.45f, 0f, t); z = lerp(1.05f, 0f, t);
-        }
-        return new Pose(x, -z, x, z, true,
-                envelope(age, 22f, 2f, 4f));
-    }
-
-    /** PULL: reach forward, yank back toward chest. */
-    private static Pose pull(float age) {
-        float x, z;
-        if (age < 5f) { // reach out
-            float t = easeOutCubic(age / 5f);
-            x = lerp(0f, -1.62f, t); z = lerp(0f, 0.28f, t);
-        } else if (age < 8f) { // hold, grip
-            x = -1.62f + 0.03f * (float) Math.sin(age * 3f); z = 0.28f;
-        } else if (age < 11f) { // YANK back
-            float t = easeInCubic((age - 8f) / 3f);
-            x = lerp(-1.62f, 0.28f, t); z = lerp(0.28f, 0.5f, t);
-        } else {
-            float t = easeInOutCubic((age - 11f) / 7f);
-            x = lerp(0.28f, 0f, t); z = lerp(0.5f, 0f, t);
-        }
-        return new Pose(x, -z, x, z, true,
-                envelope(age, 18f, 2f, 3f));
-    }
-
-    /** SPIN/dash: arms swept back like wings, slight roll. */
-    private static Pose spin(float age) {
-        float t;
-        if (age < 3f) t = easeOutCubic(age / 3f);
-        else if (age < 9f) t = 1f;
-        else t = 1f - easeInOutCubic((age - 9f) / 5f);
-        float roll = 0.18f * t * (float) Math.sin(age * 0.9f);
-        return new Pose(0.50f * t, -(0.85f * t + roll),
-                0.50f * t, 0.85f * t - roll, true,
-                envelope(age, 14f, 1.5f, 3f));
-    }
-
-    /** SKY: right arm straight up calling down, left down-back. */
-    private static Pose sky(float age) {
-        float t;
-        if (age < 6f) t = easeOutCubic(age / 6f);
-        else if (age < 13f) t = 1f;
-        else t = 1f - easeInOutCubic((age - 13f) / 7f);
-        float tremble = age >= 6f && age < 13f
-                ? 0.04f * (float) Math.sin(age * 3.1f) : 0f;
-        return new Pose((-3.1f + tremble) * t, -0.12f * t,
-                0.38f * t, 0.45f * t, true,
-                envelope(age, 20f, 2f, 4f));
-    }
-
-    /** GROW (Wood ult): arms sweep low then rise overhead
-     *  and open like branches as the tree grows. */
-    private static Pose grow(float age) {
-        float x, z;
-        if (age < 6f) { // crouch: arms low, palms to earth
-            float t = easeOutCubic(age / 6f);
-            x = lerp(0f, -0.5f, t); z = lerp(0f, 0.55f, t);
-        } else if (age < 14f) { // RISE like a growing trunk
-            float t = easeInOutCubic((age - 6f) / 8f);
-            x = lerp(-0.5f, -3.05f, t); z = lerp(0.55f, 0.65f, t);
-        } else if (age < 19f) { // branches open, gentle sway
-            x = -3.05f + 0.05f * (float) Math.sin((age - 14f) * 1.6f);
-            z = 0.65f + 0.08f * (float) Math.sin((age - 14f) * 1.3f);
-        } else {
-            float t = easeInOutCubic((age - 19f) / 5f);
-            x = lerp(-3.05f, 0f, t); z = lerp(0.65f, 0f, t);
-        }
-        return new Pose(x, -z, x, z, true,
-                envelope(age, 24f, 2f, 4f));
-    }
-
-    /** ROAR/Transform: chest out, arms FORWARD-down-out like
-     *  claws (v3.5.0 fix: was thrown back = backwards hands). */
-    private static Pose roar(float age) {
-        float t;
-        if (age < 5f) t = easeOutCubic(age / 5f);
-        else if (age < 14f) t = 1f + 0.03f * (float) Math.sin((age - 5f) * 1.7f);
-        else t = 1f - easeInOutCubic((age - 14f) / 6f);
-        return new Pose(-0.85f * t, -0.85f * t,
-                -0.85f * t, 0.85f * t, true,
-                envelope(age, 20f, 2f, 4f));
-    }
-
-    /**
-     * THROW (owner pen-throw reference): ONLY right arm +
-     * slight upper body. Windup: hand back at shoulder
-     * height, elbow bent (arm out to side). Quick forward
-     * release, follow-through down across body. Left arm,
-     * legs, head stay still (fullBody subtle mode).
-     */
-    private static Pose throwPose(float age) {
-        float x, z;
-        if (age < 5f) { // windup back, shoulder height
-            float t = easeOutCubic(age / 5f);
-            x = lerp(-0.4f, 0.42f, t);
-            z = lerp(-0.15f, -0.55f, t);
-        } else if (age < 8f) { // quick forward throw release
-            float t = easeInCubic((age - 5f) / 3f);
-            x = lerp(0.42f, -1.55f, t);
-            z = lerp(-0.55f, 0.08f, t);
-        } else if (age < 12f) { // follow-through down
-            float t = easeOutCubic((age - 8f) / 4f);
-            x = lerp(-1.55f, -0.65f, t);
-            z = lerp(0.08f, 0.22f, t);
-        } else {
-            float t = easeInOutCubic((age - 12f) / 4f);
-            x = lerp(-0.65f, 0f, t);
-            z = lerp(0.22f, 0f, t);
-        }
-        return new Pose(x, z, 0f, 0f, false,
-                envelope(age, 16f, 1.5f, 3f));
-    }
-
-    /**
-     * CATCH (owner reference): right arm extends forward
-     * palm open, grab snap, pull back to chest with slight
-     * torso recoil (clip lean/twist small). Left arm still.
-     */
-    private static Pose catchPose(float age) {
-        float x, z;
-        if (age < 4f) { // extend forward, palm open
-            float t = easeOutCubic(age / 4f);
-            x = lerp(-0.3f, -1.45f, t);
-            z = lerp(-0.1f, 0.05f, t);
-        } else if (age < 6f) { // grab snap
-            x = -1.38f; z = 0.02f;
-        } else if (age < 10f) { // pull back to chest
-            float t = easeInOutCubic((age - 6f) / 4f);
-            x = lerp(-1.38f, -0.72f, t);
-            z = lerp(0.02f, -0.38f, t);
-        } else {
-            float t = easeInOutCubic((age - 10f) / 4f);
-            x = lerp(-0.72f, 0f, t);
-            z = lerp(-0.38f, 0f, t);
-        }
-        return new Pose(x, z, 0f, 0f, false,
-                envelope(age, 14f, 1.5f, 3f));
+        return Math.max(-ARM_Z_OUT, Math.min(ARM_Z_OUT, z));
     }
 
     /** 0 at both ends, 1 in the middle, smooth fades. */
@@ -442,10 +425,16 @@ public final class CastPose {
         return smoothstep(Math.min(in, out));
     }
 
-    /** Smootherstep: zero 1st+2nd derivative at ends, no snapping. */
+    /** Smootherstep: zero 1st+2nd derivative at ends. */
     private static float smoothstep(float t) {
         t = clamp01(t);
         return t * t * t * (t * (t * 6f - 15f) + 10f);
+    }
+
+    private static float easeOutExpo(float t) {
+        t = clamp01(t);
+        return t >= 1f ? 1f
+                : 1f - (float) Math.pow(2f, -10f * t);
     }
 
     private static float easeOutCubic(float t) {

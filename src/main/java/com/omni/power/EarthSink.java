@@ -226,6 +226,9 @@ public final class EarthSink {
             BlockState state = level.getBlockState(pos);
             if (isEarth(state)
                     && level.getBlockEntity(pos) == null
+                    // Per-cell spawn protection (dev12): a
+                    // tunnel cannot sink into protected spawn.
+                    && UltDestruction.allowedAt(level, pos)
                     && targets.size() < MAX_BLOCKS
                     && targetSet.add(pos.immutable())) {
                 targets.add(pos.immutable());
@@ -267,10 +270,7 @@ public final class EarthSink {
         for (BlockPos pos : targets) {
             BlockState state = level.getBlockState(pos);
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
-            level.sendParticles(new BlockParticleOption(
-                    ParticleTypes.BLOCK, state),
-                    pos.getX() + 0.5, pos.getY() + 0.5,
-                    pos.getZ() + 0.5, 6, 0.35, 0.3, 0.35, 0.05);
+            com.omni.power.Fx.burst(level, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5), 6, 0.35, 0.05);
             boolean spaceBelow = targetSet.contains(pos.below())
                     || level.getBlockState(pos.below()).isAir();
             if (spaceBelow) {
@@ -346,10 +346,7 @@ public final class EarthSink {
             }
             level.setBlock(pos, states.get(i), 3);
             TempBlocks.unregister(level, pos);
-            level.sendParticles(new BlockParticleOption(
-                    ParticleTypes.BLOCK, states.get(i)),
-                    pos.getX() + 0.5, pos.getY() + 0.5,
-                    pos.getZ() + 0.5, 4, 0.3, 0.25, 0.3, 0.04);
+            com.omni.power.Fx.burst(level, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5), 4, 0.3, 0.04);
         }
         if (!waitingPos.isEmpty() && delay < 70) {
             Fx.schedule(level, 20, () -> restore(level,

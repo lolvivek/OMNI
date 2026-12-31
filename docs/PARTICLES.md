@@ -1,5 +1,8 @@
 # Omni particle engine
 
+> **dev26 supersedes mastery references below:** mastery system removed — all abilities/passives/ult unlocked at full scaling when a power is gained; no mastery XP/gates/command/config. Historical numbers kept for reference.
+
+
 Custom client-side particle system (added 1.5.0). The server sends ONE
 small emitter packet per effect; every client simulates the particles
 locally. No entities, no per-particle server cost, no lag route.
@@ -103,6 +106,124 @@ Fx.schedule(level, 10, () -> {
 5. Counts: a big ult is ~300-600 custom particles total across its
    emitters; a basic ability ~60-150. Budget cap is 6000 live
    particles per client, culled beyond 72 blocks.
+
+## Beams: geometry ribbons, not particles (dev21)
+
+Repulsor / Twin Repulsor beams are **not particle tubes** — sprites
+read as bubbly separated orbs at any affordable spacing (glow bright
+diameter is only ~0.56x its size value) and near-eye culling
+disconnected them from the palm. `Fx.beam` sends ONE
+`EmitterPacket.BEAM` (kind 10, same wire format; field mapping on the
+constant) and `client/BeamRenderer` draws it as crossed
+camera-facing ribbons: deep-blue sheath + white core, vertex-alpha
+gradient across the width (soft edge) and along the length (palm
+flare 1.35x so it visibly leaves the gauntlet, impact taper),
+additive blending, depth test on / depth write off, fog-exempt,
+list capped at 24 beams. Repulsor life 16 ticks; charged Twin
+merged beam (sprite=1) is fatter (full-charge sheath diameter
+~0.69) and lives 26 ticks, visible from the release frame
+(envelope alpha 0.45 at age 0, full ~tick 3-15) - dev21 proof
+from directly behind had the old beam hidden behind the torso
+and gone before capture. Twin palms sit wide (side 0.54) with
+arms locked horizontal forward+out, so side beams/motes clear
+the torso silhouette. Two helix strands (orbit 1.5x sheath
+half-width, 0.05 half-width ribbons) wrap the sheath with phase
+advancing palm->target; <=32 small star motes ride the same
+helix with axial+tangential velocity toward the target.
+Charge/release/fizzle/impact use `Fx.smallMotes` only: star
+sprite, size <=0.07, life <=14t, count <=16, blue-white ->
+deep blue, no upward bias - the old glow-dust bursts stacked
+into huge white bubbles and are banned for Twin. Beam culling
+is by distance to the segment, never behind-camera or
+particle-cap. No impact flash — small motes at palm/impact
+only. Widths/envelope/profiles/mote caps are pure maths
+(`Fx.beamPlan`, `BeamRenderer`, `TwinCharge.motePlan`),
+pinned by TestOmni.
+
+**Near-camera guard (dev21 QA loop 3).** Full-size FP proof
+showed Twin release as both palms giant white orbs filling
+the screen and Repulsor FP with huge white bubbles: fixed
+world width at a palm ~1.0 blocks from the eye (Twin side
+sheath half 0.212 x palm flare 1.35 = 0.286, white core
+0.126, crossed additive ribbons, start buried 0.15 toward
+the eye), plus Repulsor's old glow-dust palm/impact bursts
+(size ~0.14, 28t, upward bias). Fix is client-side, gated
+on beam **origin** camera distance (`BeamRenderer.nearGate`:
+full <=1.8 = own FP, off >=3.0 = third person front/back,
+so the TP huge blue beam/spiral is byte-identical): per-row
+angular width caps (sheath half <=0.022+0.058d, core
+<=0.010+0.026d; FP palm row sheath <=0.080, core <=0.036,
+full width back by ~3.3 blocks), per-row alpha (core fades
+to ~0.31 at the palm, blue sheath keeps ~0.51 so it still
+leaves the gauntlet), helix radius/strand caps, FP bury
+0.02 not 0.15, denser rows near the palm (18 segments,
+s^1.35). Beam/spiral/charge motes get a tight angular cap
+(`JetParticleMath.moteAngularCap` 0.012+0.038d via
+client-local `OmniParticleOptions.moteCap`, never
+serialised; TP motes unbound), spiral mote plan size
+0.114->0.092 quad at full charge, and Repulsor palm/impact
+bursts are `Fx.smallMotes` like Twin. No protocol/version
+change.
+
+## Suit jets: GEOMETRY streams (dev21 QA loop 2)
+
+Particle jets failed proof twice: cruise/boost showed giant
+detached cyan orbs trailing into the third-person camera,
+hover/palms showed white blobs, not streams. Sprites near a
+camera cannot hold a shape, so the jet is now **tapered
+ribbon geometry** (`client/JetStreamRenderer`, BeamRenderer
+pattern): two crossed ribbons per layer — cyan sheath
+(orange on orange suits) + white core (0.45x width, 0.72x
+length, so the tip is pure coloured taper) — vertex-alpha
+gradients across the width (soft rim) and along the length
+(near-full at the nozzle, fade to a point), additive,
+depth-test on / depth-write off. Anchors are recomputed
+from the posed sole/palm maths **every frame**
+(interpolated position), so streams stay pinned to the
+soles/palms in hover/cruise/boost/brake and cannot detach
+or segment. Lengths (x flameScale): hover 1.25, cruise
+1.90, boost 2.45, brake 1.05 short wide flare; palms
+0.55x boot length, hover/takeoff only (cruise palms would
+fire into the trailing camera; boots carry cruise).
+Trailing-camera locks (`JetStreamMath`, TestOmni-pinned):
+fixed world-space width, length clamped so the tip stays
+>=1.5 blocks from the camera, alpha fade when the nozzle
+itself is <1.8 blocks from the camera. Subtle +-4% flicker.
+Cost: <=4 streams/flyer, 144 quads/stream near (9 segments),
+single-ribbon 6-segment past 24 blocks, culled past 48,
+max 12 flyers, no packets/server cost.
+
+Particles survive only as **tiny sparks**: one 0.05-quad
+SPARK per boot every 3 ticks / per palm every 4, 4-tick
+life, full velocity inheritance, angular-size cap, global
+cap 64/tick, minimal particle setting = none. Worst case
+~5 live jet sparks/flyer (was 70 stream particles).
+Emission: `client/SuitFlames` (shares the renderer's
+nozzle anchors via `JetStreamRenderer.computeStreams`).
+
+Suit-up reads as plates **converging onto the body** and
+snapping on: boots → legs → body → arms → helmet last →
+faceplate shuts (38t clip, per-part body visibility
+unchanged — the player is never invisible). QA fixes: no
+storage/sky fly-in (the old origin 6 behind / 8 above left
+torso/arms floating above the head — armor-stand fly-in
+stays, plates assemble in place otherwise), assembly/
+folding clip offsets tightened to ≤5u per axis (validator-
+pinned in `tools/polish_suit_animation.py`), and the
+Battle-toggle gold transform burst/ring is suppressed
+while a suit assembles/folds (it covered the player as a
+huge gold blob; non-suit powers keep it). Each lock fires
+only a few **small orange snap sparks** around that limb
+(≤8 streaks, one tick, culled/quality-scaled like jets, no
+impact flash). **Eyes, core and palms all light together
+at the end**, when the faceplate shuts (34t — glow stays
+dark through assembly so a flying helmet never has lit
+eyes). Folding reverses exactly: light dies first, smaller
+release sparks as helmet/arms/body/legs leave, body
+reappears per part. Fly-in (stand) assemblies suppress
+early locks (plates still travelling) and snap once on
+arrival. Original feel only — no copied model/texture/
+name/HUD from any reference.
 
 ## Optimization notes
 

@@ -1,5 +1,7 @@
 package com.omni.power;
 
+import com.omni.registry.ModSounds;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -81,6 +83,24 @@ public final class StormCharge {
         return CONNECTIONS.containsKey(player.getUUID());
     }
 
+    /** Is any TEMPEST redstone connection powering this
+     *  chunk? Suit thunder-charging checks this 1x/second
+     *  per suited player; the connection map is tiny
+     *  (one per connected TEMPEST player), so the scan is
+     *  a handful of comparisons, never a world scan. */
+    public static boolean hasConnectionInChunk(
+            net.minecraft.server.level.ServerLevel level,
+            int chunkX, int chunkZ) {
+        for (Connection conn : CONNECTIONS.values()) {
+            if (conn.level == level
+                    && (conn.source.getX() >> 4) == chunkX
+                    && (conn.source.getZ() >> 4) == chunkZ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Blocks the connection can power (and you can click). */
     public static boolean isPowerable(BlockState state) {
         Block b = state.getBlock();
@@ -105,8 +125,6 @@ public final class StormCharge {
         CONNECTIONS.put(player.getUUID(), conn);
         rescan(conn);
         spark(level, conn.source, true);
-        AbilityUtil.sound(player, SoundEvents.BEACON_ACTIVATE,
-                0.5f, 1.6f);
         player.displayClientMessage(Component.literal(
                 "⚡ Redstone connection ON (1 chunk) - "
                         + "double-sneak to stop")
@@ -117,8 +135,8 @@ public final class StormCharge {
     public static void disconnect(ServerPlayer player) {
         if (!isConnected(player)) return;
         clear(player);
-        AbilityUtil.sound(player, SoundEvents.BEACON_DEACTIVATE,
-                0.5f, 1.4f);
+        AbilityUtil.sound(player, ModSounds.POWER_DENY.get(),
+                0.4f, 1.3f);
         player.displayClientMessage(Component.literal(
                 "⚡ Redstone connection OFF")
                 .withStyle(net.minecraft.ChatFormatting.GRAY), true);
@@ -224,12 +242,9 @@ public final class StormCharge {
         double x = source.getX() + 0.5;
         double y = source.getY() + 0.6;
         double z = source.getZ() + 0.5;
-        level.sendParticles(ParticleTypes.ELECTRIC_SPARK,
-                x, y, z, burst ? 8 : 2, 0.35, 0.3, 0.35, 0.02);
+        com.omni.power.Fx.burst(level, ParticleTypes.ELECTRIC_SPARK, new net.minecraft.world.phys.Vec3(x, y, z), burst ? 8 : 2, 0.35, 0.02);
         if (burst || level.random.nextInt(3) == 0) {
-            level.sendParticles(Fx.dust(0xA855F7, 1.2f),
-                    x, y + 0.2, z, burst ? 3 : 1,
-                    0.3, 0.3, 0.3, 0.0);
+            com.omni.power.Fx.burst(level, Fx.dust(0xA855F7, 1.2f), new net.minecraft.world.phys.Vec3(x, y + 0.2, z), burst ? 3 : 1, 0.3, 0.0);
         }
     }
 }

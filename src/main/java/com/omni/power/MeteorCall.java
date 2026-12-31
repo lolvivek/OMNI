@@ -1,5 +1,7 @@
 package com.omni.power;
 
+import com.omni.registry.ModSounds;
+
 import com.omni.capability.OmniCapability;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -34,7 +36,7 @@ import java.util.List;
 public final class MeteorCall {
     private MeteorCall() {}
 
-    public static final double RANGE = 32.0;
+    public static final double RANGE = 56.0; // dev44 long range
     public static final int COOLDOWN_TICKS = 18 * 20;      // 18s
     public static final int BIG_COOLDOWN_TICKS = 26 * 20;  // 26s sneak
     public static final int DELAY_TICKS = 24;              // 1.2s warning
@@ -42,8 +44,8 @@ public final class MeteorCall {
 
     // ---- pure balance maths (unit-tested, no MC imports needed) ----
     /** Impact radius: 5.5 at M35 growing to 7.5 at M100; sneak x1.4. */
-    public static double radius(int mastery, boolean big) {
-        double r = 4.8 + Math.min(100, Math.max(0, mastery)) * 0.027;
+    public static double radius(int tier, boolean big) {
+        double r = 4.8 + Math.min(100, Math.max(0, tier)) * 0.027;
         return big ? r * 1.4 : r;
     }
 
@@ -52,17 +54,17 @@ public final class MeteorCall {
      * (sneak x1.35, max ~18.9 with the long telegraph). Deliberately
      * NOT multiplied by the full power scale - that would one-shot.
      */
-    public static float centerDamage(int mastery, boolean big) {
-        float d = 10f + Math.min(100, Math.max(0, mastery)) * 0.04f;
+    public static float centerDamage(int tier, boolean big) {
+        float d = 10f + Math.min(100, Math.max(0, tier)) * 0.04f;
         return big ? d * 1.35f : d;
     }
 
     /** Damage at a distance: full at centre, 30% at the edge. */
-    public static float damageAt(int mastery, boolean big, double dist) {
-        double r = radius(mastery, big);
+    public static float damageAt(int tier, boolean big, double dist) {
+        double r = radius(tier, big);
         if (dist >= r) return 0f;
         float fall = (float) (1.0 - 0.7 * (dist / r));
-        return centerDamage(mastery, big) * fall;
+        return centerDamage(tier, big) * fall;
     }
 
     public static int delayTicks(boolean big) {
@@ -80,12 +82,12 @@ public final class MeteorCall {
     }
 
     // ---- casting ----
-    public static void cast(ServerPlayer player, int mastery) {
+    public static void cast(ServerPlayer player, int powerTier) {
         if (!(player.level() instanceof ServerLevel level)) return;
         boolean big = player.isShiftKeyDown();
-        int tier = Fx.tier(mastery);
+        int tier = Fx.tier(powerTier);
         Vec3 target = aimPoint(player, level);
-        double radius = radius(mastery, big);
+        double radius = radius(tier, big);
         int delay = delayTicks(big);
 
         // Cooldown starts on cast (saved + synced for the HUD timer).
@@ -94,7 +96,7 @@ public final class MeteorCall {
 
         // Warning: shrinking target ring + rising warning sounds.
         AbilityUtil.sound(player, SoundEvents.BLAZE_AMBIENT, 1.0f, 0.55f);
-        Fx.soundAt(level, target, SoundEvents.BEACON_ACTIVATE, 0.7f, 0.7f);
+        Fx.soundAt(level, target, ModSounds.POWER_CHARGE.get(), 0.65f, 0.8f);
         Fx.lingerRing(level, Fx.dust(0xFF6A00, 1.8f), target.add(0, 0.15, 0),
                 radius, delay + 4);
         Fx.repeat(level, 3, Math.max(1, delay / 3), step -> {
@@ -133,7 +135,7 @@ public final class MeteorCall {
             });
         });
 
-        Fx.schedule(level, delay, () -> impact(player, level, target, mastery, big, tier));
+        Fx.schedule(level, delay, () -> impact(player, level, target, tier, big, powerTier));
     }
 
     /** Where the meteor lands: aimed block top, else ground below ray end. */
@@ -154,16 +156,17 @@ public final class MeteorCall {
     }
 
     private static void impact(ServerPlayer player, ServerLevel level, Vec3 target,
-                               int mastery, boolean big, int tier) {
-        double radius = radius(mastery, big);
+                               int tier, boolean big, int powerTier) {
+        double radius = radius(tier, big);
         Vec3 center = target.add(0, 0.6, 0);
+        EmberFire.igniteAimed(level, player, center, null);
         EmberFire.igniteAround(level, player, center, radius * 0.8);
 
         // Damage + knockback + ignite, falloff from centre.
         // nearby() excludes the caster: own meteor never hurts you.
         for (LivingEntity e : AbilityUtil.nearby(player, center, radius)) {
             double dist = e.position().distanceTo(center);
-            float dmg = damageAt(mastery, big, dist);
+            float dmg = damageAt(tier, big, dist);
             if (dmg <= 0) continue;
             AbilityUtil.hurt(player, e, dmg);
             e.setSecondsOnFire(big ? 6 : 4);
@@ -178,8 +181,7 @@ public final class MeteorCall {
 
         // Explosion visuals: flash, fireball, rings, spokes, smoke.
         Fx.flash(level, center, 0xFF6A00, tier);
-        Fx.burst(level, ParticleTypes.EXPLOSION, center, Fx.n(big ? 10 : 6, tier), 1.6, 0.0);
-        Fx.burst(level, ParticleTypes.FLAME, center, Fx.n(big ? 170 : 120, tier), 1.9, 0.2);
+                Fx.burst(level, ParticleTypes.FLAME, center, Fx.n(big ? 100 : 75, tier), 1.9, 0.2);
         Fx.burst(level, ParticleTypes.LAVA, center, Fx.n(50, tier), 1.7, 0.15);
         Fx.burst(level, Fx.dust(0xFFB347, 2.2f), center, Fx.n(45, tier), 1.8, 0.13);
         Fx.burst(level, ParticleTypes.LARGE_SMOKE, center.add(0, 1.2, 0),
@@ -222,6 +224,9 @@ public final class MeteorCall {
      * (only natural terrain types), capped block count.
      */
     private static void scorch(ServerLevel level, Vec3 target, double radius, boolean big) {
+        // dev12: temporary scorch is still a terrain change -
+        // same gate as every other destruction/conversion.
+        if (!UltDestruction.terrainAllowed(level, target)) return;
         int r = (int) Math.min(big ? 4 : 3, Math.ceil(radius * 0.55));
         BlockPos c = BlockPos.containing(target.x, target.y - 1, target.z);
         List<Object[]> changed = new ArrayList<>();
@@ -236,8 +241,12 @@ public final class MeteorCall {
                     if (!level.getBlockState(pos.above()).isAir()
                             && !level.getBlockState(pos.above())
                                     .canBeReplaced()) continue;
+                    if (!UltDestruction.allowedAt(level, pos)) continue;
                     BlockState scorchState = (dx * dx + dz * dz <= (r - 1) * (r - 1)
                             ? Blocks.MAGMA_BLOCK : Blocks.BLACKSTONE).defaultBlockState();
+                    // Crash-safe: original registered for
+                    // restart restore (dev12).
+                    TempBlocks.register(level, pos, state);
                     level.setBlock(pos, scorchState, 3);
                     changed.add(new Object[]{pos, state, scorchState});
                     break;
@@ -253,6 +262,7 @@ public final class MeteorCall {
                 if (level.getBlockState(pos) == entry[2]) {
                     level.setBlock(pos, (BlockState) entry[1], 3);
                 }
+                TempBlocks.unregister(level, pos);
             }
         });
     }

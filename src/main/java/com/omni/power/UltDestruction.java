@@ -52,10 +52,30 @@ import java.util.Set;
  *  - unbreakable blocks (hardness < 0), ancient debris,
  *    netherite blocks, beacons and other valuables (deny list)
  * No item drops from destroyed blocks (anti-farm + anti-lag).
+ * Every destroyed block is recorded for TITANFIST ground
+ * repair (GroundRepair.record before each removeBlock):
+ * original type comes back, ores/valuables as safe
+ * substitutes, containers/bedrock never.
  * Hardness-scaled: the centre breaks stone/deepslate/iron,
  * the edge only soft blocks (dirt, sand, leaves, wood...).
  * Respects the mobGriefing gamerule: off = no block damage.
  * Server-authoritative, capped block/particle counts.
+ *
+ * PER-MOVE AUDIT (dev12): this class is now also the shared
+ * terrain helper for NON-ult moves, so every move's ground
+ * effect follows the same gates/protections/repair rules
+ * at a smaller scale (ults stay strongest; Meteor Fist's
+ * 560 cap is the ceiling, multi-impact ults share ONE
+ * total budget per cast - Void Grasp bodies, Tempest
+ * strikes, spike/root burst points, beams). Non-ult shapes
+ * are surface-only and material-logical: fire ignites +
+ * scorches, ice freezes + pierces, lightning scorches its
+ * strike/chain points, rock cracks in spokes, roots crack
+ * soft ground where they erupt, void/soul wither fragile
+ * surface in a cracked pattern. Full per-move table:
+ * docs/DESTRUCTION.md. Owner exceptions (full destruction,
+ * config+spawn gated but NOT mobGriefing): Thunder Weapon
+ * tunnel and Spectral Hands punch/chunk - see those files.
  */
 public final class UltDestruction {
     private UltDestruction() {}
@@ -104,6 +124,27 @@ public final class UltDestruction {
      *  breaks (obsidian too); container contents drop. */
     public static final Shape SPECTRAL = new Shape(5.0, 2.5, 360, 0);
     public static final int SPECTRAL_FISSURE_CAP = 72;
+    /** ARCHEART ults (dev12 named shapes, were inline):
+     *  Orbital = fire strike crater at aim point, Siege =
+     *  slam crater under the suit, Core Beam = tunnel.
+     *  All well under Meteor Fist's 560 ceiling. */
+    public static final Shape ORBITAL = new Shape(4.2, 1.6, 180, 0.5);
+    public static final Shape SIEGE = new Shape(4.6, 1.5, 200, 0.5);
+    public static final double CORE_BEAM_RADIUS = 1.0;
+    public static final int CORE_BEAM_CAP = 180;
+    /** Non-ult Ice Spikes pierce: narrow, hardness-capped
+     *  (centre ~3: dirt/wood/stone at the exact spike, not
+     *  deepslate/iron), far weaker than the ult ring. */
+    public static final Shape ICE_SPIKE_SMALL =
+            new Shape(0.7, 1.0, 10, -3.5);
+    /** ONE shared terrain budget per multi-impact cast
+     *  (dev12: per-body/per-strike caps alone let a mass
+     *  Void Grasp crater thousands of blocks). All < 560. */
+    public static final int VOID_TOTAL_CAP = 420;
+    public static final int TEMPEST_TOTAL_CAP = 320;
+    public static final int FROST_BURST_TOTAL_CAP = 120;
+    public static final int WOOD_BURST_TOTAL_CAP = 160;
+    public static final int ICE_SPIKES_TOTAL_CAP = 70; // 7 x cap10
 
     /**
      * Radial fissure pattern for Meteor Fist (pure): a cell
@@ -178,14 +219,51 @@ public final class UltDestruction {
      */
     /** All ult terrain changes pass this gate. */
     static boolean allowed(ServerLevel level, Vec3 center) {
+        return terrainAllowed(level, center);
+    }
+
+    /**
+     * THE terrain gate (dev12): mobGriefing ON +
+     * protection.ultBlockDestruction config ON + centre
+     * outside opt-in spawn protection. Every destructive
+     * or converting terrain effect (ult or not) checks
+     * this, plus allowedAt() per block so a shape centred
+     * outside spawn protection cannot eat into it.
+     */
+    public static boolean terrainAllowed(ServerLevel level,
+                                         Vec3 center) {
         if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
             return false;
         }
         if (!com.omni.OmniConfig.ultDestruction()) return false;
+        return !inSpawnProtection(level, center.x, center.z);
+    }
+
+    /**
+     * Owner full-destruction exception gate (Thunder
+     * Weapon tunnel, Spectral Hands punch/chunk): config +
+     * spawn protection apply, mobGriefing does NOT (owner
+     * order, docs/DESTRUCTION.md). Everything else uses
+     * terrainAllowed().
+     */
+    public static boolean fullDestructionAllowed(
+            ServerLevel level, Vec3 center) {
+        return com.omni.OmniConfig.ultDestruction()
+                && !inSpawnProtection(level, center.x, center.z);
+    }
+
+    private static boolean inSpawnProtection(ServerLevel level,
+                                             double x, double z) {
         var spawn = level.getSharedSpawnPos();
-        return !com.omni.OmniConfig.inSpawnProtection(center.x,
-                center.z, spawn.getX(), spawn.getZ(),
+        return com.omni.OmniConfig.inSpawnProtection(x, z,
+                spawn.getX(), spawn.getZ(),
                 com.omni.OmniConfig.spawnProtection());
+    }
+
+    /** Per-block spawn-protection check (shape edges). */
+    public static boolean allowedAt(ServerLevel level, BlockPos pos) {
+        return !inSpawnProtection(level,
+                pos.getX() + 0.5, pos.getZ() + 0.5);
     }
 
     public static int destroyEllipsoid(ServerLevel level, Vec3 center,
@@ -211,6 +289,7 @@ public final class UltDestruction {
                             + (y * y) / (ry * ry);
                     if (f > 1.0) continue;
                     BlockPos pos = c.offset(x, y, z);
+                    if (!allowedAt(level, pos)) continue;
                     BlockState state = level.getBlockState(pos);
                     if (state.isAir() || !state.getFluidState().isEmpty()) {
                         continue;
@@ -225,12 +304,10 @@ public final class UltDestruction {
                     if (debrisBudget > 0) {
                         int n = Math.min(3, debrisBudget);
                         debrisBudget -= n;
-                        level.sendParticles(
-                                new BlockParticleOption(
-                                        ParticleTypes.BLOCK, state),
-                                pos.getX() + 0.5, pos.getY() + 0.5,
-                                pos.getZ() + 0.5, n, 0.35, 0.35, 0.35, 0.12);
+                        com.omni.power.Fx.burst(level, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5), n, 0.35, 0.12);
                     }
+                    // TITANFIST repair: remember what was here.
+                    GroundRepair.record(level, pos, state);
                     level.removeBlock(pos, false);
                     destroyed++;
                 }
@@ -261,9 +338,16 @@ public final class UltDestruction {
 
     public static int burstPoints(ServerLevel level, List<Vec3> points,
                                   Shape shape, int colorRgb) {
+        return burstPoints(level, points, shape, colorRgb, MAX_BLOCKS);
+    }
+
+    /** Burst points sharing ONE total budget for the cast. */
+    public static int burstPoints(ServerLevel level, List<Vec3> points,
+                                  Shape shape, int colorRgb,
+                                  int totalCap) {
         int total = 0;
         for (Vec3 p : points) {
-            int left = MAX_BLOCKS - total;
+            int left = totalCap - total;
             if (left <= 0) break;
             total += destroyEllipsoid(level, p, new Shape(shape.rx(),
                     shape.ry(), Math.min(shape.cap(), left),
@@ -274,8 +358,10 @@ public final class UltDestruction {
 
     /**
      * Inferno Nova: wide shallow blast BOWL + scorched rim.
-     * Exposed rim blocks blacken to blackstone / magma in a
-     * sparse pattern (protected blocks untouched).
+     * Exposed NATURAL rim blocks blacken to blackstone /
+     * magma in a sparse pattern (dev12: crafted blocks never
+     * convert - conversion is unrecorded, so it must not eat
+     * a player's build; protected blocks untouched).
      */
     public static int blastBowl(ServerLevel level, Vec3 center) {
         int n = destroyEllipsoid(level, center, INFERNO, 0xFF6A00, true);
@@ -291,11 +377,13 @@ public final class UltDestruction {
                     BlockPos pos = new BlockPos(
                             (int) Math.floor(center.x) + dx, y,
                             (int) Math.floor(center.z) + dz);
+                    if (!allowedAt(level, pos)) continue;
                     BlockState st = level.getBlockState(pos);
                     if (st.isAir() || !st.getFluidState().isEmpty()) continue;
                     float h = st.getDestroySpeed(level, pos);
                     if (!isProtected(st.getBlock(), h,
                             level.getBlockEntity(pos) != null) && h <= 3.0f
+                            && isScorchableName(blockId(st))
                             && level.getBlockState(pos.above()).isAir()) {
                         level.setBlock(pos, (scorched % 4 == 0
                                 ? Blocks.MAGMA_BLOCK : Blocks.BLACKSTONE)
@@ -334,6 +422,7 @@ public final class UltDestruction {
                     for (int y = (int) center.y + 2;
                          y >= (int) center.y - 4 && ring < METEOR_RING.cap(); y--) {
                         BlockPos pos = new BlockPos(bx, y, bz);
+                        if (!allowedAt(level, pos)) break;
                         BlockState st = level.getBlockState(pos);
                         if (st.isAir() || !st.getFluidState().isEmpty()) continue;
                         if (!level.getBlockState(pos.above()).isAir()) break;
@@ -343,10 +432,8 @@ public final class UltDestruction {
                         if (!isProtected(st.getBlock(), h,
                                 level.getBlockEntity(pos) != null)
                                 && h <= limit) {
-                            level.sendParticles(new BlockParticleOption(
-                                            ParticleTypes.BLOCK, st),
-                                    bx + 0.5, y + 0.6, bz + 0.5, 3,
-                                    0.35, 0.25, 0.35, 0.1);
+                            com.omni.power.Fx.burst(level, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(bx + 0.5, y + 0.6, bz + 0.5), 3, 0.35, 0.1);
+                            GroundRepair.record(level, pos, st);
                             level.removeBlock(pos, false);
                             ring++;
                             if (fissure) { // crack goes 2 deep
@@ -356,6 +443,7 @@ public final class UltDestruction {
                                 if (!bs.isAir() && !isProtected(bs.getBlock(),
                                         bh, level.getBlockEntity(below) != null)
                                         && bh <= 3.2f) {
+                                    GroundRepair.record(level, below, bs);
                                     level.removeBlock(below, false);
                                     ring++;
                                 }
@@ -396,6 +484,7 @@ public final class UltDestruction {
                 for (int y = (int) Math.floor(center.y) + 2;
                      y >= (int) Math.floor(center.y) - 3; y--) {
                     BlockPos pos = new BlockPos(bx, y, bz);
+                    if (!allowedAt(level, pos)) continue;
                     BlockState state = level.getBlockState(pos);
                     if (state.isAir()
                             || !level.getBlockState(pos.above()).isAir()) {
@@ -405,10 +494,8 @@ public final class UltDestruction {
                     if (!isProtected(state.getBlock(), hardness,
                             level.getBlockEntity(pos) != null)
                             && freezeShatters(hardness, crackSeed(bx, bz))) {
-                        level.sendParticles(new BlockParticleOption(
-                                        ParticleTypes.BLOCK, state),
-                                bx + 0.5, y + 0.6, bz + 0.5, 4,
-                                0.35, 0.2, 0.35, 0.08);
+                        com.omni.power.Fx.burst(level, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(bx + 0.5, y + 0.6, bz + 0.5), 4, 0.35, 0.08);
+                        GroundRepair.record(level, pos, state);
                         level.removeBlock(pos, false);
                         destroyed++;
                     }
@@ -441,6 +528,7 @@ public final class UltDestruction {
 
     private static boolean spectralBreak(ServerLevel level,
                                          BlockPos pos) {
+        if (!allowedAt(level, pos)) return false;
         BlockState state = level.getBlockState(pos);
         if (state.isAir() || !state.getFluidState().isEmpty()) {
             return false;
@@ -453,10 +541,10 @@ public final class UltDestruction {
             net.minecraft.world.Containers.dropContents(
                     level, pos, container);
         }
-        level.sendParticles(new BlockParticleOption(
-                        ParticleTypes.BLOCK, state),
-                pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
-                3, 0.35, 0.35, 0.35, 0.12);
+        com.omni.power.Fx.burst(level, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5), 3, 0.35, 0.12);
+        // Containers drop contents + are never recorded
+        // (block-entity rule in GroundRepair.restoreKind).
+        GroundRepair.record(level, pos, state);
         level.removeBlock(pos, false);
         return true;
     }
@@ -522,13 +610,246 @@ public final class UltDestruction {
     /** Tear a beam-shaped tunnel (Sonic Boom). */
     public static int destroyBeam(ServerLevel level, Vec3 from, Vec3 dir,
                                   double range, double radius, int colorRgb) {
+        return destroyBeam(level, from, dir, range, radius,
+                colorRgb, MAX_BLOCKS);
+    }
+
+    /** Beam tunnel with an explicit total budget. */
+    public static int destroyBeam(ServerLevel level, Vec3 from, Vec3 dir,
+                                  double range, double radius,
+                                  int colorRgb, int totalCap) {
         int total = 0;
-        for (double d = 1.5; d <= range && total < MAX_BLOCKS; d += 1.4) {
+        for (double d = 1.5; d <= range && total < totalCap; d += 1.4) {
             total += destroyEllipsoid(level, from.add(dir.scale(d)),
                     new Shape(radius, radius,
-                            Math.min(60, MAX_BLOCKS - total), 0),
+                            Math.min(60, totalCap - total), 0),
                     colorRgb, false);
         }
         return total;
+    }
+
+    // --------------------------------------------------
+    // Non-ult surface effects (dev12). All surface-only
+    // (top exposed block of each column near the centre
+    // height), gated, protected-block safe, capped, and
+    // every removed block is GroundRepair-recorded.
+    // Conversions (scorch/freeze) are not recorded, same
+    // rule as the Inferno scorch rim.
+    // --------------------------------------------------
+
+    /**
+     * Pure: does surface column (dx,dz) crack?
+     * spokes > 0: radial spoke pattern (rock slam / siege
+     * fissures) - centre + cells near a spoke line.
+     * spokes == 0: cracked-disc pattern (roots bursting,
+     * void/soul wither, missile dent) - deterministic
+     * seed pattern, denser near the centre, never a
+     * solid deleted disc.
+     */
+    public static boolean surfaceCrackCell(int dx, int dz,
+                                           double radius,
+                                           int spokes) {
+        double dist = Math.hypot(dx, dz);
+        if (dist > radius) return false;
+        if (dist < 0.5) return true;
+        if (spokes > 0) {
+            double ang = Math.atan2(dz, dx);
+            double spoke = Math.PI * 2.0 / spokes;
+            double off = Math.abs(((ang % spoke) + spoke) % spoke);
+            off = Math.min(off, spoke - off);
+            return off * dist < 0.75;
+        }
+        int seed = crackSeed(dx, dz);
+        // Inner half cracks denser than the rim.
+        return dist <= radius * 0.55
+                ? Math.floorMod(seed, 2) == 0
+                : Math.floorMod(seed, 3) == 0;
+    }
+
+    /** Exposed surface block of a column near centreY. */
+    private static BlockPos surfacePos(ServerLevel level, int x,
+                                       int z, double centerY) {
+        for (int y = (int) Math.floor(centerY) + 2;
+             y >= (int) Math.floor(centerY) - 3; y--) {
+            BlockPos pos = new BlockPos(x, y, z);
+            BlockState state = level.getBlockState(pos);
+            if (state.isAir() || !state.getFluidState().isEmpty()) {
+                continue;
+            }
+            return level.getBlockState(pos.above()).isAir()
+                    ? pos : null;
+        }
+        return null;
+    }
+
+    /**
+     * Crack the surface in a logical pattern: only blocks
+     * at/under {@code maxHardness} break (soft ground for
+     * roots/withering, stone for a boulder/missile dent),
+     * protected/BE/bedrock never, no drops, repair-tracked.
+     */
+    public static int crackSurface(ServerLevel level, Vec3 center,
+                                   double radius, int cap,
+                                   float maxHardness, int spokes,
+                                   int colorRgb) {
+        if (!terrainAllowed(level, center)) return 0;
+        int r = (int) Math.ceil(radius);
+        int cx = (int) Math.floor(center.x);
+        int cz = (int) Math.floor(center.z);
+        int destroyed = 0;
+        for (int dx = -r; dx <= r && destroyed < cap; dx++) {
+            for (int dz = -r; dz <= r && destroyed < cap; dz++) {
+                if (!surfaceCrackCell(dx, dz, radius, spokes)) {
+                    continue;
+                }
+                BlockPos pos = surfacePos(level, cx + dx, cz + dz,
+                        center.y);
+                if (pos == null || !allowedAt(level, pos)) continue;
+                BlockState state = level.getBlockState(pos);
+                float hardness = state.getDestroySpeed(level, pos);
+                if (hardness < 0 || hardness > maxHardness
+                        || isProtected(state.getBlock(), hardness,
+                                level.getBlockEntity(pos) != null)) {
+                    continue;
+                }
+                com.omni.power.Fx.burst(level, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.6, pos.getZ() + 0.5), 3, 0.35, 0.08);
+                GroundRepair.record(level, pos, state);
+                level.removeBlock(pos, false);
+                destroyed++;
+            }
+        }
+        if (destroyed > 0) {
+            Fx.burst(level, Fx.dust(colorRgb, 1.4f),
+                    center.add(0, 0.3, 0),
+                    Math.min(24, destroyed * 2), radius * 0.4, 0.08);
+        }
+        return destroyed;
+    }
+
+    /** Pure: natural ground a scorch may convert. Crafted
+     *  blocks (planks, bricks, wool...) never convert. */
+    public static boolean isScorchableName(String id) {
+        if (id == null) return false;
+        return switch (id) {
+            case "minecraft:grass_block", "minecraft:dirt",
+                 "minecraft:coarse_dirt", "minecraft:podzol",
+                 "minecraft:mycelium", "minecraft:sand",
+                 "minecraft:red_sand", "minecraft:gravel",
+                 "minecraft:stone", "minecraft:deepslate",
+                 "minecraft:netherrack", "minecraft:end_stone",
+                 "minecraft:snow_block", "minecraft:moss_block",
+                 "minecraft:mud", "minecraft:clay",
+                 "minecraft:soul_sand", "minecraft:soul_soil" ->
+                    true;
+            default -> false;
+        };
+    }
+
+    private static String blockId(BlockState state) {
+        var key = net.minecraftforge.registries.ForgeRegistries
+                .BLOCKS.getKey(state.getBlock());
+        return key == null ? null : key.toString();
+    }
+
+    /**
+     * Scorch exposed natural surface in a cracked pattern
+     * (lightning strike/chain points, orbital rim, soul
+     * wither): sand/red sand vitrifies to glass, other
+     * natural ground blackens to {@code scorchBlock}
+     * (blackstone for fire/lightning, soul soil for soul).
+     * Conversion only - nothing is deleted, crafted blocks
+     * and protected blocks are untouched.
+     */
+    public static int scorchSurface(ServerLevel level, Vec3 center,
+                                    double radius, int cap,
+                                    Block scorchBlock) {
+        if (!terrainAllowed(level, center)) return 0;
+        int r = (int) Math.ceil(radius);
+        int cx = (int) Math.floor(center.x);
+        int cz = (int) Math.floor(center.z);
+        int scorched = 0;
+        for (int dx = -r; dx <= r && scorched < cap; dx++) {
+            for (int dz = -r; dz <= r && scorched < cap; dz++) {
+                if (!surfaceCrackCell(dx, dz, radius, 0)) continue;
+                BlockPos pos = surfacePos(level, cx + dx, cz + dz,
+                        center.y);
+                if (pos == null || !allowedAt(level, pos)) continue;
+                BlockState state = level.getBlockState(pos);
+                String id = blockId(state);
+                if (!isScorchableName(id)
+                        || level.getBlockEntity(pos) != null) {
+                    continue;
+                }
+                Block out = ("minecraft:sand".equals(id)
+                        || "minecraft:red_sand".equals(id))
+                        ? Blocks.GLASS : scorchBlock;
+                if (state.is(out)) continue;
+                level.setBlock(pos, out.defaultBlockState(), 3);
+                scorched++;
+            }
+        }
+        return scorched;
+    }
+
+    /** Lightning scorch at a strike/chain point (small). */
+    public static int lightningScorch(ServerLevel level, Vec3 point,
+                                      int cap) {
+        return scorchSurface(level, point, 1.6, cap,
+                Blocks.BLACKSTONE);
+    }
+
+    /**
+     * Freeze exposed surface: still water surface -> ice,
+     * solid ground -> snow layer on top. Gated (dev12:
+     * Absolute Zero freezeGround bypassed every gate),
+     * protected blocks untouched, capped. Ice/snow left
+     * behind is harmless and meltable/minable.
+     */
+    public static int freezeSurface(ServerLevel level, Vec3 center,
+                                    double radius, int cap) {
+        if (!terrainAllowed(level, center)) return 0;
+        int r = (int) Math.ceil(radius);
+        int cx = (int) Math.floor(center.x);
+        int cz = (int) Math.floor(center.z);
+        int changed = 0;
+        for (int dx = -r; dx <= r && changed < cap; dx++) {
+            for (int dz = -r; dz <= r && changed < cap; dz++) {
+                if (dx * dx + dz * dz > radius * radius) continue;
+                int x = cx + dx, z = cz + dz;
+                // Water surface first (surfacePos skips fluids).
+                BlockPos water = null;
+                for (int y = (int) Math.floor(center.y) + 2;
+                     y >= (int) Math.floor(center.y) - 3; y--) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (level.getBlockState(pos).is(Blocks.WATER)
+                            && level.getBlockState(pos.above())
+                                    .isAir()) {
+                        water = pos;
+                        break;
+                    }
+                    if (!level.getBlockState(pos).isAir()) break;
+                }
+                if (water != null) {
+                    if (!allowedAt(level, water)) continue;
+                    level.setBlock(water,
+                            Blocks.ICE.defaultBlockState(), 3);
+                    changed++;
+                    continue;
+                }
+                BlockPos top = surfacePos(level, x, z, center.y);
+                if (top == null || !allowedAt(level, top)) continue;
+                BlockState state = level.getBlockState(top);
+                if (state.is(Blocks.ICE) || state.is(Blocks.SNOW)
+                        || isProtected(state.getBlock(),
+                                state.getDestroySpeed(level, top),
+                                level.getBlockEntity(top) != null)) {
+                    continue;
+                }
+                level.setBlock(top.above(),
+                        Blocks.SNOW.defaultBlockState(), 3);
+                changed++;
+            }
+        }
+        return changed;
     }
 }

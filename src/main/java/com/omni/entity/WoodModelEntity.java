@@ -31,6 +31,10 @@ public class WoodModelEntity extends Entity {
     public static final int VINE = 0;
     public static final int ROOT = 1;
     public static final int FLOWER = 2;
+    /** Vine under pull tension (dev9): rendered straight
+     *  and taut instead of twisting loose. Same synced
+     *  variant field - no new packet/entity-data. */
+    public static final int VINE_TAUT = 3;
 
     private static final EntityDataAccessor<Integer> VARIANT =
             SynchedEntityData.defineId(WoodModelEntity.class,
@@ -83,6 +87,15 @@ public class WoodModelEntity extends Entity {
         float pitch = (float) Math.toDegrees(Math.asin(
                 Math.max(-1, Math.min(1, dir.y))));
         return spawn(level, VINE, from, 0.4f, yaw, pitch, lifeTicks);
+    }
+
+    /** Taut vine from hand to pull anchor (Sneak+cast). */
+    public static WoodModelEntity vineTaut(ServerLevel level, Vec3 from,
+                                       Vec3 dir, int lifeTicks) {
+        float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
+        float pitch = (float) Math.toDegrees(Math.asin(
+                Math.max(-1, Math.min(1, dir.y))));
+        return spawn(level, VINE_TAUT, from, 0.4f, yaw, pitch, lifeTicks);
     }
 
     /** Root column erupting at a ground position. */

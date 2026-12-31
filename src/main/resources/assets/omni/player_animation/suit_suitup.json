@@ -1,0 +1,130 @@
+{
+ "name": "suit_suitup",
+ "author": "Omni",
+ "emote": {
+  "beginTick": 0,
+  "endTick": 38,
+  "stopTick": 38,
+  "isLoop": false,
+  "returnTick": 0,
+  "degrees": false,
+  "moves": [
+   {
+    "tick": 0,
+    "easing": "outSine",
+    "torso": {
+     "pitch": 0.0698
+    },
+    "head": {
+     "pitch": 0.2793
+    },
+    "rightArm": {
+     "pitch": 0.1047,
+     "roll": 0.2793
+    },
+    "leftArm": {
+     "pitch": 0.1047,
+     "roll": -0.2793
+    },
+    "rightLeg": {
+     "pitch": 0.0,
+     "roll": 0.0698
+    },
+    "leftLeg": {
+     "pitch": 0.0,
+     "roll": -0.0698
+    },
+    "body": {
+     "y": -0.0
+    }
+   },
+   {
+    "tick": 16,
+    "easing": "inOutSine",
+    "torso": {
+     "pitch": 0.0349
+    },
+    "head": {
+     "pitch": 0.2094
+    },
+    "rightArm": {
+     "pitch": 0.1745,
+     "roll": 0.4538
+    },
+    "leftArm": {
+     "pitch": 0.1745,
+     "roll": -0.4538
+    },
+    "rightLeg": {
+     "pitch": 0.0,
+     "roll": 0.0873
+    },
+    "leftLeg": {
+     "pitch": 0.0,
+     "roll": -0.0873
+    },
+    "body": {
+     "y": 0.32
+    }
+   },
+   {
+    "tick": 28,
+    "easing": "inOutSine",
+    "torso": {
+     "pitch": -0.0349
+    },
+    "head": {
+     "pitch": 0.1047
+    },
+    "rightArm": {
+     "pitch": 0.2443,
+     "roll": 0.5585
+    },
+    "leftArm": {
+     "pitch": 0.2443,
+     "roll": -0.5585
+    },
+    "rightLeg": {
+     "pitch": 0.0,
+     "roll": 0.0873
+    },
+    "leftLeg": {
+     "pitch": 0.0,
+     "roll": -0.0873
+    },
+    "body": {
+     "y": -0.16
+    }
+   },
+   {
+    "tick": 38,
+    "easing": "outSine",
+    "torso": {
+     "pitch": 0.0
+    },
+    "head": {
+     "pitch": -0.0698
+    },
+    "rightArm": {
+     "pitch": 0.0,
+     "roll": 0.0698
+    },
+    "leftArm": {
+     "pitch": 0.0,
+     "roll": -0.0698
+    },
+    "rightLeg": {
+     "pitch": 0.0,
+     "roll": 0.0524
+    },
+    "leftLeg": {
+     "pitch": 0.0,
+     "roll": -0.0524
+    },
+    "body": {
+     "y": -0.0
+    }
+   }
+  ]
+ }
+}

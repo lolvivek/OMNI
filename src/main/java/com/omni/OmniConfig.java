@@ -22,11 +22,16 @@ public final class OmniConfig {
     public static final int DEF_AWAKENING_COOLDOWN_MIN = 10;
     public static final boolean DEF_ULT_DESTRUCTION = true;
     public static final double DEF_PVP_SCALE = 0.60;
-    public static final double DEF_MASTERY_RATE = 1.0;
-    public static final double DEF_CATCH_UP_RATE = 1.75; // +75% below Lv30/M40
+    public static final double DEF_CATCH_UP_RATE = 1.75; // +75% char XP below Lv30
     public static final int DEF_SPAWN_PROTECTION = 0; // OFF
     public static final int DEF_PARTICLE_CAP = 1800;
     public static final double DEF_HUD_SCALE = 1.0;
+    // TITANFIST ground repair (dev9): destroyed blocks are
+    // tracked per dimension so they can be restored as
+    // their original type. Cap + expiry bound the storage.
+    public static final boolean DEF_GROUND_REPAIR = true;
+    public static final int DEF_GROUND_REPAIR_MAX_TRACKED = 20000;
+    public static final int DEF_GROUND_REPAIR_MAX_AGE_DAYS = 7;
 
     public static ForgeConfigSpec SERVER_SPEC;
     public static ForgeConfigSpec CLIENT_SPEC;
@@ -35,11 +40,13 @@ public final class OmniConfig {
     private static ForgeConfigSpec.IntValue awakeningCooldownMin;
     private static ForgeConfigSpec.BooleanValue ultDestruction;
     private static ForgeConfigSpec.DoubleValue pvpScale;
-    private static ForgeConfigSpec.DoubleValue masteryRate;
     private static ForgeConfigSpec.DoubleValue catchUpRate;
     private static ForgeConfigSpec.IntValue spawnProtection;
     private static ForgeConfigSpec.IntValue particleCap;
     private static ForgeConfigSpec.IntValue woodBuildCap;
+    private static ForgeConfigSpec.BooleanValue groundRepair;
+    private static ForgeConfigSpec.IntValue groundRepairMaxTracked;
+    private static ForgeConfigSpec.IntValue groundRepairMaxAgeDays;
     private static ForgeConfigSpec.DoubleValue hudScale;
 
     static {
@@ -70,9 +77,7 @@ public final class OmniConfig {
                 .defineInRange("pvpDamageScale", DEF_PVP_SCALE, 0.0, 2.0);
         s.pop();
         s.push("progression");
-        masteryRate = s.comment("Mastery XP rate multiplier")
-                .defineInRange("masteryRate", DEF_MASTERY_RATE, 0.1, 10.0);
-        catchUpRate = s.comment("Catch-up XP/mastery multiplier below char Lv30 / mastery 40 (1.5-2.0)")
+        catchUpRate = s.comment("Catch-up character XP multiplier below char Lv30 (1.5-2.0)")
                 .defineInRange("catchUpRate", DEF_CATCH_UP_RATE, 1.0, 3.0);
         s.pop();
         s.push("building");
@@ -81,6 +86,27 @@ public final class OmniConfig {
                 + "(at cap placement is refused, oldest is "
                 + "never auto-removed)")
                 .defineInRange("woodBuildCap", 256, 0, 100000);
+        s.pop();
+        s.push("repair");
+        groundRepair = s.comment(
+                "TITANFIST ground repair: blocks Omni abilities "
+                + "destroy are tracked (per dimension) and a "
+                + "TITANFIST player can restore them as their "
+                + "original type from the K menu. Ores/valuables "
+                + "restore as safe substitutes, containers and "
+                + "bedrock never restore. Off = nothing tracked, "
+                + "repair refused.")
+                .define("groundRepairEnabled", DEF_GROUND_REPAIR);
+        groundRepairMaxTracked = s.comment(
+                "Max destroyed blocks tracked per dimension "
+                + "(oldest forgotten first)")
+                .defineInRange("groundRepairMaxTracked",
+                        DEF_GROUND_REPAIR_MAX_TRACKED, 0, 200000);
+        groundRepairMaxAgeDays = s.comment(
+                "Days (game time) a destroyed block stays "
+                + "repairable. 0 = never expires")
+                .defineInRange("groundRepairMaxAgeDays",
+                        DEF_GROUND_REPAIR_MAX_AGE_DAYS, 0, 365);
         s.pop();
         s.push("performance");
         particleCap = s.comment("Client particle budget cap")
@@ -121,14 +147,21 @@ public final class OmniConfig {
     public static boolean ultDestruction() {
         return get(ultDestruction, DEF_ULT_DESTRUCTION); }
     public static double pvpScale() { return get(pvpScale, DEF_PVP_SCALE); }
-    public static double masteryRate() {
-        return get(masteryRate, DEF_MASTERY_RATE); }
     public static double catchUpRate() {
         return get(catchUpRate, DEF_CATCH_UP_RATE); }
     public static int spawnProtection() {
         return get(spawnProtection, DEF_SPAWN_PROTECTION); }
     public static int woodBuildCap() {
         return get(woodBuildCap, 256); }
+    public static boolean groundRepairEnabled() {
+        return get(groundRepair, DEF_GROUND_REPAIR); }
+    public static int groundRepairMaxTracked() {
+        return get(groundRepairMaxTracked,
+                DEF_GROUND_REPAIR_MAX_TRACKED); }
+    /** Max tracked age in ticks; 0 = never expires. */
+    public static long groundRepairMaxAgeTicks() {
+        return get(groundRepairMaxAgeDays,
+                DEF_GROUND_REPAIR_MAX_AGE_DAYS) * 24000L; }
     public static int particleCap() {
         return get(particleCap, DEF_PARTICLE_CAP); }
     public static double hudScale() { return get(hudScale, DEF_HUD_SCALE); }

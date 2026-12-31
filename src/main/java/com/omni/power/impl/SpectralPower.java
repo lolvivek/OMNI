@@ -1,5 +1,7 @@
 package com.omni.power.impl;
 
+import com.omni.registry.ModSounds;
+
 import com.omni.entity.SpectralModelEntity;
 import com.omni.power.Ability;
 import com.omni.power.AbilityUtil;
@@ -25,7 +27,7 @@ import java.util.List;
  * Spectral (v3.4.0, 8th Main Power): pale lilac translucent
  * spectral weapons with violet diamond sigils. A soul sword
  * floats beside you for a limited time (passive: summoned
- * entering Battle / hostile near, 20-40s by mastery, then
+ * entering Battle / hostile near, 20-40s by tier, then
  * dissipates into a diamond sigil, 30-18s cooldown;
  * auto-slash + projectile deflect only while active). Moves summon the rest
  * of the arsenal: piercing spear, orbiting chakrams, crossbow
@@ -43,6 +45,7 @@ public class SpectralPower implements Power {
                 + "weapons answer your call.";
     }
     @Override public int color() { return SpectralArsenal.LILAC; }
+    @Override public String originStory() { return "Wither and soul fire nearly unmade you; your soul forged itself a blade. Passive Soul Sword + Soulforge Guard: timed guarding sword that slashes and deflects."; }
     @Override public String passiveName() { return "Soulforge Guard"; }
     @Override public String passiveDescription() {
         return "Soul Sword deflect 50% -> 80%, duration 20s -> 40s, "
@@ -64,27 +67,27 @@ public class SpectralPower implements Power {
                 "Summon a spear into your hand (12s). Attack or "
                         + "right-click throws it (pierces, vanishes); "
                         + "drop key dismisses it.",
-                CastType.PULL, (player, scale, mastery) ->
+                CastType.PULL, (player, scale, powerTier) ->
                         SpectralArsenal.summonSpear(player, scale)),
             new Ability("Chakrams", 15f, 15,
                 "Two blades orbit you 12s. Right-click shoots one "
                         + "Dismantle slash, again the second; "
                         + "sneak+right-click shoots both.",
-                CastType.SPREAD, (player, scale, mastery) ->
-                        SpectralPower.chakrams(player, scale, mastery)),
+                CastType.SPREAD, (player, scale, powerTier) ->
+                        SpectralPower.chakrams(player, scale, powerTier)),
             new Ability("Spectral Hands", 20f, 35,
                 "Two big spectral hands 14s: attack punch breaks "
                         + "3x3 blocks (5x5 high Strength, stamina per "
                         + "punch), hold right-click grab enemy/player "
                         + "or 3x3x3 block chunk, release throw chunk "
                         + "(impact AoE), sneak+right-click place back.",
-                CastType.SPREAD, (player, scale, mastery) ->
+                CastType.SPREAD, (player, scale, powerTier) ->
                         SpectralArsenal.summonHands(player, scale)),
             new Ability("Spectral Crossbow", 30f, 60,
                 "Summon a crossbow into your hand (5 bolts, 20s): "
                         + "hold right-click to draw, release to shoot "
                         + "- charge = speed/damage/pierce. Drop dismisses.",
-                CastType.PULL, (player, scale, mastery) ->
+                CastType.PULL, (player, scale, powerTier) ->
                         SpectralArsenal.summonCrossbow(player, scale)),
             new Ability("Spectral Hammer", 40f, 85,
                 "ULT: giant spectral hammer crushes the aim point "
@@ -97,11 +100,12 @@ public class SpectralPower implements Power {
 
     // ---- Slot 2: Chakrams (orbit, shootable v3.5.0) ----
     private static void chakrams(ServerPlayer player, float scale,
-                                 int mastery) {
+                                 int tier) {
         if (!(player.level() instanceof ServerLevel level)) return;
         SpectralArsenal.startChakrams(player, scale);
         Fx.ring(level, Fx.dust(SpectralArsenal.LILAC, 1.3f),
-                player.position().add(0, 1.05, 0), 1.65, 26);
+                player.position().add(0, 1.18, 0),
+                SpectralArsenal.CHAKRAM_RADIUS, 26);
         SpectralArsenal.dust(level,
                 player.position().add(0, 1.4, 0), 12);
         player.displayClientMessage(net.minecraft.network.chat
@@ -113,10 +117,15 @@ public class SpectralPower implements Power {
 
     // ---- Slot 5 ULT: Spectral Hammer ----
     private static void spectralHammer(ServerPlayer player, float scale,
-                                       int mastery) {
+                                       int tier) {
         if (!(player.level() instanceof ServerLevel level)) return;
-        BlockPos aim = AbilityUtil.groundSnap(player,
-                AbilityUtil.targetBlock(player, 18), 14);
+        // dev46 owner MP: aim at the ENEMY, not the block
+        // behind them. targetBlock passed through entities
+        // and landed the hammer 14-18 blocks past a level
+        // aim, so only cast effects showed on the caster.
+        // strikePoint = aimed entity feet / block surface /
+        // ground under the ray, never air.
+        BlockPos aim = AbilityUtil.strikePoint(player, 24);
         Vec3 centre = new Vec3(aim.getX() + 0.5, aim.getY() + 1.0,
                 aim.getZ() + 0.5);
         // Diamond sigil telegraph on the ground (violet outline).
@@ -131,11 +140,11 @@ public class SpectralPower implements Power {
         Fx.burst(level, ParticleTypes.END_ROD,
                 centre.add(0, 0.6, 0), 10, 2.2, 0.05);
         SpectralModelEntity hammer = SpectralModelEntity.spawn(level,
-                SpectralModelEntity.HAMMER, centre.add(0, 6.4, 0),
-                1.35f, player.getYRot(), 0, 70); // never vanishes mid-slam
+                SpectralModelEntity.HAMMER, centre.add(0, 5.6, 0),
+                1.15f, player.getYRot(), 0, 70); // never vanishes mid-slam
         level.playSound(null, player.blockPosition(),
-                SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS,
-                0.8f, 1.6f);
+                ModSounds.POWER_CHARGE.get(), SoundSource.PLAYERS,
+                0.7f, 1.2f);
         // Hover, then slam down and crush.
         Fx.schedule(level, 10, () -> {
             if (!hammer.isRemoved()) {
@@ -150,6 +159,9 @@ public class SpectralPower implements Power {
                 float falloff = (float) Math.max(0.30,
                         1.0 - Math.sqrt(dist) / 8.0);
                 AbilityUtil.hurt(player, e, 13.5f * scale * falloff); // ult AoE budget, PvP capped
+                // Soul wither: the hammer's crush rots.
+                e.addEffect(new MobEffectInstance(
+                        MobEffects.WITHER, 80, 0));
                 Vec3 dir = e.position().subtract(centre).normalize();
                 e.push(dir.x * 0.9, 0.55, dir.z * 0.9);
             }
@@ -158,6 +170,13 @@ public class SpectralPower implements Power {
             // breaks, bedrock survives, container contents drop.
             UltDestruction.spectralImpact(level,
                     centre.add(0, -0.4, 0));
+            // Withered rim: natural surface around the crater
+            // rots to soul soil (sand vitrifies), crafted
+            // blocks untouched (dev12, gated).
+            UltDestruction.scorchSurface(level,
+                    centre.add(0, -0.4, 0), 6.5, 28,
+                    net.minecraft.world.level.block.Blocks
+                            .SOUL_SOIL);
             Fx.burst(level, Fx.dust(SpectralArsenal.LILAC, 2.0f),
                     centre.add(0, 0.8, 0), 42, 2.6, 0.18);
             Fx.burst(level, ParticleTypes.END_ROD,

@@ -78,6 +78,10 @@ public final class WardenClient {
     private static final Map<Integer, Integer> senseMoving =
             new HashMap<>(); // id -> last moved tick
     private static int vibrationReadyTick = 0;
+    // dev24 Battle vibration vision: moving mobs/players
+    // glow outline + floor glow, distance falloff.
+    private static final Map<Integer, Integer> BATTLE_REVEALED =
+            new HashMap<>(); // entity id -> expiry tick
     private static boolean normalSneakWasDown = false;
 
     public static void update(int entityId, boolean form) {
@@ -169,6 +173,29 @@ public final class WardenClient {
                 if (prev == null) continue;
                 double moved = e.position().distanceTo(prev);
                 int last = lastEntityVibeTick.getOrDefault(e.getId(), -100);
+                boolean attacker = e instanceof net.minecraft
+                        .world.entity.Mob mob
+                        && mob.getTarget() == mc.player;
+                // dev59: players within 60 always sensed
+                // (red glow, Warden vision only).
+                boolean sensedPlayer = e instanceof net.minecraft
+                        .world.entity.player.Player
+                        && SculkSense.playerSensed(
+                                e.position().distanceTo(
+                                        mc.player.position()));
+                // dev64: mobs always sensed within 60 like
+                // players - red glow far through darkness,
+                // moving or still.
+                boolean sensedMob = e instanceof net.minecraft
+                        .world.entity.Mob
+                        && SculkSense.mobSensed(
+                                e.position().distanceTo(
+                                        mc.player.position()));
+                if (moved > 0.06 || attacker || sensedPlayer
+                        || sensedMob) {
+                    BATTLE_REVEALED.put(e.getId(),
+                            nowTick + (attacker ? 40 : 30));
+                }
                 if (moved > 0.06 && nowTick - last >= 8) {
                     lastEntityVibeTick.put(e.getId(), nowTick);
                     addVibration(e.position(), nowTick,
@@ -181,6 +208,7 @@ public final class WardenClient {
                 lastEntityVibeTick.clear();
             }
         }
+        BATTLE_REVEALED.values().removeIf(exp -> nowTick > exp);
         // Prune dead vibrations (~2.5s life).
         VIBRATIONS.removeIf(v -> nowTick - v.startTick() > 50);
         // Throttled block scan: every 15 ticks, or after moving 2+.
@@ -286,7 +314,7 @@ public final class WardenClient {
             for (float[] f : faces)
                 for (int i = 0; i < 4; i++)
                     buffer.vertex(mat, f[i*3], f[i*3+1], f[i*3+2])
-                            .color(0.10f, 0.95f, 0.85f, a).endVertex();
+                            .color(SculkSense.GLOW_R, SculkSense.GLOW_G, SculkSense.GLOW_B, a).endVertex();
         }
         tesselator.end();
         RenderSystem.enableCull();
@@ -303,7 +331,8 @@ public final class WardenClient {
                     (entry.getValue() - nowTick) / 15f);
             LevelRenderer.renderLineBox(pose, buffer,
                     le.getBoundingBox().inflate(0.08),
-                    0.10f, 0.95f, 0.85f, 0.9f * fade);
+                    SculkSense.GLOW_R, SculkSense.GLOW_G,
+                    SculkSense.GLOW_B, 0.9f * fade);
         }
         tesselator.end();
         RenderSystem.lineWidth(1f);
@@ -313,6 +342,7 @@ public final class WardenClient {
     }
 
     private static void resetSense() {
+        BATTLE_REVEALED.clear();
         SENSE_BLOCKS.clear();
         VIBRATIONS.clear();
         lastEntityPos.clear();
@@ -465,6 +495,91 @@ public final class WardenClient {
                     (float) (0.8 * (1 - age / 16.0)));
         }
         tesselator.end();
+
+        // dev24 Battle vibration vision: moving mobs/players
+        // glow outline (filled box + bright edges) with a
+        // floor glow disc under them, readable near, fading
+        // with distance (SculkSense.entityGlowAlpha).
+        if (!BATTLE_REVEALED.isEmpty()) {
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            buffer.begin(VertexFormat.Mode.QUADS,
+                    DefaultVertexFormat.POSITION_COLOR);
+            for (var entry : BATTLE_REVEALED.entrySet()) {
+                var e = mc.level.getEntity(entry.getKey());
+                if (!(e instanceof LivingEntity le) || !le.isAlive())
+                    continue;
+                double dist = le.position().distanceTo(me);
+                float glow = SculkSense.entityGlowAlpha(dist)
+                        * (float) Math.min(1.0, (entry.getValue() - nowTickD) / 12.0);
+                if (glow <= 0.02f) continue;
+                // dev60: mobs and players both RED.
+                float cr = SculkSense.GLOW_R;
+                float cg = SculkSense.GLOW_G;
+                float cb = SculkSense.GLOW_B;
+                AABB bb = le.getBoundingBox().inflate(0.09);
+                float a = 0.45f * glow;
+                float x0=(float)bb.minX,y0=(float)bb.minY,z0=(float)bb.minZ;
+                float x1=(float)bb.maxX,y1=(float)bb.maxY,z1=(float)bb.maxZ;
+                float[][] faces = {
+                    {x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1},
+                    {x1,y0,z0,x0,y0,z0,x0,y1,z0,x1,y1,z0},
+                    {x0,y0,z0,x0,y0,z1,x0,y1,z1,x0,y1,z0},
+                    {x1,y0,z1,x1,y0,z0,x1,y1,z0,x1,y1,z1},
+                    {x0,y1,z1,x1,y1,z1,x1,y1,z0,x0,y1,z0}};
+                for (float[] f : faces)
+                    for (int i = 0; i < 4; i++)
+                        buffer.vertex(mat, f[i*3], f[i*3+1], f[i*3+2])
+                                .color(cr, cg, cb, a).endVertex();
+                // Floor glow disc at the feet.
+                double fr = SculkSense.floorGlowRadius(le.getBbWidth());
+                double fy = le.getY() + 0.03;
+                int seg = 24;
+                for (int i = 0; i < seg; i++) {
+                    double a1 = i * Math.PI * 2 / seg;
+                    double a2 = (i + 1) * Math.PI * 2 / seg;
+                    buffer.vertex(mat, (float) le.getX(), (float) fy,
+                            (float) le.getZ())
+                            .color(cr, cg, cb, 0.45f * glow)
+                            .endVertex();
+                    buffer.vertex(mat,
+                            (float) (le.getX() + Math.cos(a1) * fr),
+                            (float) fy,
+                            (float) (le.getZ() + Math.sin(a1) * fr))
+                            .color(cr, cg, cb, 0.05f * glow)
+                            .endVertex();
+                    buffer.vertex(mat,
+                            (float) (le.getX() + Math.cos(a2) * fr),
+                            (float) fy,
+                            (float) (le.getZ() + Math.sin(a2) * fr))
+                            .color(cr, cg, cb, 0.05f * glow)
+                            .endVertex();
+                    buffer.vertex(mat, (float) le.getX(), (float) fy,
+                            (float) le.getZ())
+                            .color(cr, cg, cb, 0.45f * glow)
+                            .endVertex();
+                }
+            }
+            tesselator.end();
+            RenderSystem.lineWidth(2.5f);
+            RenderSystem.setShader(
+                    GameRenderer::getRendertypeLinesShader);
+            buffer.begin(VertexFormat.Mode.LINES,
+                    DefaultVertexFormat.POSITION_COLOR_NORMAL);
+            for (var entry : BATTLE_REVEALED.entrySet()) {
+                var e = mc.level.getEntity(entry.getKey());
+                if (!(e instanceof LivingEntity le) || !le.isAlive())
+                    continue;
+                double dist = le.position().distanceTo(me);
+                float glow = SculkSense.entityGlowAlpha(dist)
+                        * (float) Math.min(1.0, (entry.getValue() - nowTickD) / 12.0);
+                if (glow <= 0.02f) continue;
+                LevelRenderer.renderLineBox(pose, buffer,
+                        le.getBoundingBox().inflate(0.09),
+                        SculkSense.GLOW_R, SculkSense.GLOW_G,
+                        SculkSense.GLOW_B, 0.95f * glow);
+            }
+            tesselator.end();
+        }
 
         RenderSystem.setShaderFogStart(fogStart);
         RenderSystem.setShaderFogEnd(fogEnd);

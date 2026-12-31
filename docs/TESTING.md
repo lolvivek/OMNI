@@ -1,141 +1,86 @@
-# Testing Omni
+# Testing Omni 4.0.0
 
-Run these after any change. Be honest about what you did/didn't test —
-"build passes" is not "gameplay works".
+Current version: **4.0.0 final**, Minecraft Forge 1.20.1,
+protocol 31. Required on client AND server, not bundled:
+GeckoLib 4.8.6 (`[4.4,5)`) + playerAnimator
+1.0.2-rc1+1.20 (`[1.0.2-rc1,2)`).
 
-## 1. Compile (always)
+**No mastery system.** Every ability/passive/ult is unlocked
+at full scaling when a power is gained. There is no mastery
+XP, gate or `/omni mastery` command. Code `slotTier`
+0/15/35/60/85 is only a cooldown/cast-pose budget.
 
-```bash
-./gradlew build
-```
+Be honest about what was/wasn't tested — "build passes" is
+not "gameplay works".
 
-Must end with `BUILD SUCCESSFUL` and produce
-`build/libs/omni-1.3.0.jar`. Fix errors; never ship a red build.
-Needs JDK 17 + internet on first run (downloads Minecraft/Forge).
-
-## 2. Dedicated server smoke test (always for common/server changes)
-
-```bash
-./gradlew runServer
-# first run creates run/eula.txt -> set eula=true, run again
-```
-
-Wait for `Done (...)! For help, type "help"`, then type `stop`.
-Check the log (`run/logs/latest.log`):
-
-- `Omni` mod loads, no `ERROR`/`FATAL`/crash mentioning `omni`
-- No `Attempted to load class ... for invalid dist DEDICATED_SERVER`
-  (that means client code leaked into common code — see AGENTS.md
-  sidedness rule)
-
-Scripted version:
+## 1. Clean build
 
 ```bash
-mkdir -p run && echo "eula=true" > run/eula.txt
-(sleep 90; echo stop) | ./gradlew runServer --console=plain
-grep -iE "omni|ERROR|FATAL" run/logs/latest.log | head -50
+./gradlew clean build
 ```
 
-(Adjust the sleep to your machine; first run is slower.)
+JDK 17 + internet on first run (downloads Minecraft, Forge,
+GeckoLib, playerAnimator from the repos declared in
+`build.gradle`). Must end `BUILD SUCCESSFUL` and produce
+`build/libs/omni-4.0.0.jar`. Check the jar's
+`META-INF/mods.toml`: version 4.0.0, mandatory `geckolib`
+and `playeranimator` dependencies, both sides.
 
-This catches: mod loading, registration, capability attach, command
-registration, sidedness crashes. It does **not** test gameplay feel,
-HUD, screen, or keybinds.
+## 2. Unit tests
 
-## 3. In-game manual test (gameplay changes)
+The logic suite lives in `src/test/java/com/omni/TestOmni.java`
+(1039 checks at 4.0.0: powers/moves, no-mastery NBT
+migration, damage maths, suit ownership, commands). Run it
+with the project's test harness and report the PASS count;
+a red check blocks release.
+
+## 3. Dedicated server smoke test
+
+```bash
+./gradlew runServer   # first run: set eula=true in run/eula.txt
+```
+
+Or drop `omni-4.0.0.jar` + GeckoLib + playerAnimator jars
+into a Forge 1.20.1 server `mods/` folder. Wait for
+`Done (...)!`, check the log: Omni loads, no ERROR/FATAL
+mentioning `omni`, no invalid-dist class loading. Stop with
+`stop`. Same jar + both deps on every client.
+
+## 4. In-game manual test
 
 ```bash
 ./gradlew runClient
 ```
 
-Create a creative world with cheats, then check:
+Creative world, cheats on:
 
-- [ ] `/omni set emberheart` → POWER LEARNED message, HUD bar appears
-- [ ] **R** uses Fireball, stamina drains; **V** cycles abilities
-      with lock message at mastery 0 for slots 1/2
-- [ ] `/omni mastery 100` → all abilities usable, biggest visual tier
-- [ ] `/omni mastery 0` → slots 1-4 locked (M15/35/60/85), lock message shows
-- [ ] K → Passives tab: list bright/dim correctly at M0/M40/M100, hover tooltips
-- [ ] **K** screen shows power/mastery/stats; spend a point
-      (give yourself one via `/omni reset` + kills, or test after
-      levelling) and confirm values change
-- [ ] Awakening: `/omni reset`, take fire damage to ≤2 hearts →
-      usually NOTHING happens (silent fail, 3% first try);
-      `/omni awakening info` shows attempts 1, chance 6%
-- [ ] `/omni awakening force`, heal above 3 hearts, take fire
-      damage to ≤2 hearts → AWAKENED Emberheart (burst, title,
-      heal to half, server announcement, HUD appears)
-- [ ] Cause check: force again after reset, fall damage →
-      Voidwalker; explosion → Stonefist; deep dark → Warden
-- [ ] Scrolls legacy only: no scrolls in chests/mob drops/
-      crafting; admin `/omni scroll give` still works, second
-      scroll rejected + kept; admin power set overrides
-- [ ] Death: die and respawn → power/stats/mastery still there
-- [ ] Logout/login → data still there, HUD correct
-- [ ] Repeat spot-checks for any power/ability you changed
+- [ ] `/omni power set @s pyreheart` → awakening screen,
+      click OK; all 5 moves usable immediately (R cast,
+      Z/X/V select), no lock messages
+- [ ] K menu: Stats + Origin page (story, `Story ends..`,
+      numbered passives), no overlap at GUI scale 2 and 3
+- [ ] Repeat grant for all 9 powers; cast every slot at a
+      villager and a hostile, close and far; check target HP
+      actually drops (effects alone are not proof)
+- [ ] ARCHEART: K → Workshop, build a suit, B battle,
+      double-jump flight, Y wheel; another player (even
+      ARCHEART) cannot enter/recall your suit
+- [ ] THE WARDEN Battle: black vision, red mob/player glow
+      to 60 blocks, attack-button fist, Sculk Shockwave
+- [ ] Death/respawn and logout/login: power/stats/suit kept
+- [ ] Particles Minimal/off: PYREHEART fireball still visible
+- [ ] `/omni admin`: power toggles + cooldowns toggle only
 
-## 4. What cannot be tested headless
-
-Client-only code — **HUD rendering, K screen layout, keybind feel,
-particles/sounds** — needs a real client (`runClient`) and eyes.
-A server smoke test passing does not prove these work. Say so in
-your report if you couldn't run the client.
-
-## 5. Sidedness quick check (no build needed)
-
-Common/server code must not reference client classes:
+## 5. Sidedness check
 
 ```bash
 grep -rn "net.minecraft.client" src/main/java --include=*.java \
   | grep -v "src/main/java/com/omni/client/"
 # expect: no output
-grep -rn "com.omni.client" src/main/java --include=*.java \
-  | grep -v "src/main/java/com/omni/client/"
-# expect only: OmniMod (DistExecutor) and SyncDataPacket -> ClientData
-# (ClientData has no client-only imports, by design)
 ```
 
-## Reporting test results
+## Reporting
 
-State: build result, server smoke result (mod loaded? errors?),
-manual checks done, and what was **not** tested. Example:
-
-> Build: PASS. Server smoke: PASS, no omni errors in log.
-> Manual: tested Emberheart abilities + K screen in runClient.
-> Not tested: multiplayer, other powers.
-
-## Last verified run — 1.5.0 (2026-12-22)
-
-- Compile: PASS (34 classes, official mappings; reobfuscated to SRG).
-- Unit tests: ALL TESTS PASSED (5 abilities/power, unlocks 0/15/35/60/85,
-  mastery cap 100, XP curve total 43,135, 5 moves/power + 7 passives,
-  passive maths, NBT round-trip, old-mastery carry-over).
-- Dedicated server smoke: PASS (reached Done, omni 1.5.0 loaded).
-- Headless client: PASS — real screenshots of HUD ability icons, parchment
-  stats page (5 moves), passives list at M40 and M100, hover tooltip;
-  video of 11 abilities at mastery 100 at night (incl. all 8 new
-  abilities), custom particle engine glow visible; dedicated server
-  smoke confirms no client particle classes load server-side.
-- Not verified: Gradle build in the Muse VM (sandbox blocks Java
-  networking); manual compile pipeline used instead. On a normal PC with
-  JDK 17 + internet, `./gradlew build` is the route.
-
-## Last verified run — 2.9.0 Frost + blue Storm (2026-12-23)
-
-- Compile: PASS (manual pipeline, reobfuscated SRG, jar 2.9.0).
-- Unit tests: 300 PASS (6 powers, 30 moves, 6 distinct ult poses,
-  freeze->Frost cause, generic 5 starters, Frost balance/prison
-  maths, Storm colour 0x2EA6FF).
-- Dedicated server smoke: PASS (Done ~20s, omni 2.9.0, no omni
-  errors; Yggdrasil auth error = sandbox networking only).
-- Headless client proof `omni-v29-proof.mp4` (92s, labelled):
-  freezing near-death -> AWAKENED Frost, all 5 Frost moves played
-  (shard, ice-block dash trail, ice prison cage, spike models,
-  Absolute Zero blizzard + crater + frozen ground), K screen,
-  Storm Lightning Strike + Tempest blue with purple accents.
-  Note: Frost Shard crystal is fast/end-on from behind, hard to
-  catch in stills; model verified in game (summoned crystal +
-  spike models clearly render).
-- Not verified: `./gradlew build` in VM (sandbox); multiplayer
-  with real players; Glacial Prison on a real player (mob cage
-  verified, player 2s/mineable by code + unit maths).
+State build result, test count, server result, manual checks
+done, and what was NOT tested (e.g. two-client multiplayer,
+Epic Fight, sound by ear).

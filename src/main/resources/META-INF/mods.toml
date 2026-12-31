@@ -55,6 +55,28 @@ description='''${mod_description}'''
     # Side this dependency is applied on - BOTH, CLIENT, or SERVER
     side="BOTH"
 # Here's another dependency
+# GeckoLib is REQUIRED on client AND server since 4.0.0
+# (armor power suit models/animation/glowmasks). Install
+# GeckoLib 4.x for Forge 1.20.1 alongside Omni:
+# https://modrinth.com/mod/geckolib
+[[dependencies.${mod_id}]]
+    modId="geckolib"
+    mandatory=true
+    versionRange="[4.4,5)"
+    ordering="AFTER"
+    side="BOTH"
+# playerAnimator is REQUIRED on client AND server since
+# 4.0.0 (suit body animations: walk/run/hover/
+# fast-flight/takeoff/landing/slam). PAL, its maintained
+# successor, has no Forge 1.20.1 build, so KosmX
+# playerAnimator 1.0.2-rc1+1.20 is the version that fits:
+# https://modrinth.com/mod/playeranimator
+[[dependencies.${mod_id}]]
+    modId="playeranimator"
+    mandatory=true
+    versionRange="[1.0.2-rc1,2)"
+    ordering="AFTER"
+    side="BOTH"
 [[dependencies.${mod_id}]]
     modId="minecraft"
     mandatory=true

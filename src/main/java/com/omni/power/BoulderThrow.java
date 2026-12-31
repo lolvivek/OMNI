@@ -39,7 +39,7 @@ import java.util.UUID;
  *
  * Anti-grief: unbreakable blocks, anything with a block entity
  * (chests, spawners, furnaces...), a deny list, and blocks harder
- * than your mastery allows can NOT be ripped. The hole left behind
+ * than your tier allows can NOT be ripped. The hole left behind
  * is real - that's the fun - so server owners should read
  * docs/SERVER.md. Block breaks on impact, no item drop (no duping).
  */
@@ -65,6 +65,11 @@ public final class BoulderThrow {
         final long expiryTick;
         boolean thrown = false;
         long thrownAt = 0;
+        // Dev65 path damage: each entity hit once, small
+        // number of blocks smashed along the flight path.
+        final java.util.Set<UUID> pathHit = new java.util.HashSet<>();
+        int pathBlocksBroken = 0;
+        final Map<Integer, Vec3> prevPos = new HashMap<>();
         float paidCost = 0f;
         Held(ServerPlayer caster, boolean chunk, float scale, long now) {
             this.caster = caster;
@@ -81,21 +86,21 @@ public final class BoulderThrow {
         return h != null && !h.thrown;
     }
 
-    /** Hardness you can rip grows with mastery (stone 1.5, deepslate 3, iron block 5). */
-    public static float maxHardness(int mastery) {
-        return com.omni.capability.OmniData.boulderMaxHardness(mastery);
+    /** Hardness you can rip grows with tier (stone 1.5, deepslate 3, iron block 5). */
+    public static float maxHardness(int tier) {
+        return com.omni.capability.OmniData.boulderMaxHardness();
     }
 
-    private static boolean rippable(ServerLevel level, BlockPos pos, int mastery) {
+    private static boolean rippable(ServerLevel level, BlockPos pos, int tier) {
         BlockState state = level.getBlockState(pos);
         if (state.isAir() || DENY.contains(state.getBlock())) return false;
         if (level.getBlockEntity(pos) != null) return false; // containers etc.
         float hardness = state.getDestroySpeed(level, pos);
-        return hardness >= 0 && hardness <= maxHardness(mastery);
+        return hardness >= 0 && hardness <= maxHardness(tier);
     }
 
     /** Cast entry (stamina already paid; refunded if somehow nothing). */
-    public static void cast(ServerPlayer player, float scale, int mastery) {
+    public static void cast(ServerPlayer player, float scale, int tier) {
         if (!(player.level() instanceof ServerLevel level)) return;
         boolean chunk = player.isShiftKeyDown();
         // Raycast for the aimed block.
@@ -105,8 +110,13 @@ public final class BoulderThrow {
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
         List<BlockPos> positions = new ArrayList<>();
         List<BlockState> states = new ArrayList<>();
+        // dev12: ripping a real block out is destruction -
+        // mobGriefing + config + spawn protection gate it.
+        // Gated off = fallback cobble, cast still works.
         if (hit.getType() == HitResult.Type.BLOCK
-                && rippable(level, hit.getBlockPos(), mastery)) {
+                && UltDestruction.terrainAllowed(level,
+                        hit.getBlockPos().getCenter())
+                && rippable(level, hit.getBlockPos(), tier)) {
             BlockPos origin = hit.getBlockPos();
             positions.add(origin);
             if (chunk) {
@@ -117,7 +127,10 @@ public final class BoulderThrow {
                         : new BlockPos(look.z > 0 ? 1 : -1, 0, 0);
                 for (BlockPos p : List.of(origin.offset(right),
                         origin.above(), origin.above().offset(right))) {
-                    if (rippable(level, p, mastery)) positions.add(p);
+                    if (rippable(level, p, tier)
+                            && UltDestruction.allowedAt(level, p)) {
+                        positions.add(p);
+                    }
                 }
             }
         }
@@ -135,11 +148,12 @@ public final class BoulderThrow {
                 states.add(level.getBlockState(pos));
             }
             // Rip them out for real (hole stays). No drops.
+            // NOT recorded for TITANFIST ground repair: the
+            // block is carried/thrown, not destroyed -
+            // recording it too could duplicate it.
             for (BlockPos pos : positions) {
                 BlockState state = level.getBlockState(pos);
-                level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state),
-                        pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5,
-                        40, 0.4, 0.4, 0.4, 0.12);
+                com.omni.power.Fx.burst(level, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5), 40, 0.4, 0.12);
                 level.removeBlock(pos, false);
             }
             AbilityUtil.sound(player, SoundEvents.STONE_BREAK, 1.2f, 0.6f);
@@ -165,7 +179,15 @@ public final class BoulderThrow {
         }
         held.paidCost = com.omni.event.OmniLogic.lastPaidCost;
         HELD.put(player.getUUID(), held);
-        Fx.flash(level, spawnBase, 0xC98A3D, Fx.tier(mastery));
+        // Hold pose: grip frame frozen, boulder floating
+        // by the hand, until throw/drop replaces it.
+        com.omni.network.ModNetwork.CHANNEL.send(
+                net.minecraftforge.network.PacketDistributor
+                        .TRACKING_ENTITY_AND_SELF.with(() -> player),
+                new com.omni.network.CastAnimPacket(player.getId(),
+                        com.omni.power.CastType.PULL,
+                        "Boulder Throw", -1));
+        Fx.flash(level, spawnBase, 0xC98A3D, Fx.tier(tier));
         Fx.burst(level, ParticleTypes.CLOUD, spawnBase, 16, 0.5, 0.05);
         player.displayClientMessage(Component.literal(fallback
                 ? "🪨 Stone floating! LEFT CLICK to throw, cast again to drop"
@@ -240,11 +262,16 @@ public final class BoulderThrow {
         held.thrown = true;
         held.thrownAt = player.level().getGameTime();
         Vec3 look = player.getLookAngle();
-        double speed = held.chunk ? 1.45 : 1.75;
+        double speed = held.chunk ? 2.3 : 2.7; // dev44 long range
         for (FallingBlockEntity block : held.blocks) {
             block.setNoGravity(false);
-            block.setDeltaMovement(look.x * speed,
-                    Math.max(0.3, look.y * speed + 0.4), look.z * speed);
+            // Exact crosshair: velocity toward the raycast
+            // point 32 blocks along aim, no forced arc.
+            Vec3 aimPoint = player.getEyePosition()
+                    .add(look.scale(56));
+            Vec3 dir = aimPoint.subtract(block.position())
+                    .normalize();
+            block.setDeltaMovement(dir.scale(speed));
             block.hurtMarked = true;
         }
         AbilityUtil.sound(player, SoundEvents.ENDER_DRAGON_FLAP, 1.0f, 0.6f);
@@ -260,16 +287,71 @@ public final class BoulderThrow {
                         player.level().getGameTime() + 60)); // 3s recast gate
     }
 
+    /** Dev65: swept path damage + small block smash.
+     *  Segment prev->now each tick (boulder moves ~2.7
+     *  blocks/tick, point checks tunnel through mobs). */
+    private static void pathTick(Held held,
+                                 FallingBlockEntity block) {
+        ServerPlayer player = held.caster;
+        if (!(player.level() instanceof ServerLevel level)) return;
+        Vec3 now = block.position().add(0, 0.5, 0);
+        Vec3 prev = held.prevPos.put(block.getId(), now);
+        if (prev == null) return;
+        net.minecraft.world.phys.AABB box =
+                new net.minecraft.world.phys.AABB(prev, now)
+                        .inflate(1.1);
+        float base = held.chunk ? 4.5f : 8f;
+        for (LivingEntity e : level.getEntitiesOfClass(
+                LivingEntity.class, box,
+                e -> e != player && e.isAlive()
+                        && !e.isSpectator())) {
+            if (!held.pathHit.add(e.getUUID())) continue;
+            AbilityUtil.hurt(player, e, base * held.scale);
+            Vec3 push = block.getDeltaMovement().normalize()
+                    .scale(0.7);
+            e.setDeltaMovement(push.x, 0.45, push.z);
+            e.hurtMarked = true;
+        }
+        // Small amount of blocks along path: cap 6 total,
+        // soft/stone only, no block entities / deny list,
+        // repair-tracked like other Omni destruction.
+        int cap = held.chunk ? 10 : 6;
+        if (held.pathBlocksBroken >= cap) return;
+        for (double t = 0; t <= 1.0; t += 0.25) {
+            if (held.pathBlocksBroken >= cap) break;
+            Vec3 p = prev.add(now.subtract(prev).scale(t));
+            BlockPos pos = BlockPos.containing(p);
+            BlockState state = level.getBlockState(pos);
+            if (state.isAir() || DENY.contains(state.getBlock())
+                    || level.getBlockEntity(pos) != null) {
+                continue;
+            }
+            float hardness = state.getDestroySpeed(level, pos);
+            if (hardness < 0 || hardness > 3.0f) continue;
+            if (!UltDestruction.allowedAt(level, pos)) continue;
+            GroundRepair.record(level, pos, state);
+            level.removeBlock(pos, false);
+            held.pathBlocksBroken++;
+            com.omni.power.Fx.burst(level, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(p.x, p.y, p.z), 12, 0.4, 0.12);
+        }
+    }
+
     private static void impact(Held held, FallingBlockEntity block) {
         ServerPlayer player = held.caster;
         if (!(player.level() instanceof ServerLevel level)) return;
         Vec3 pos = block.position().add(0, 0.5, 0);
         BlockState state = block.getBlockState();
-        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state),
-                pos.x, pos.y, pos.z, 55, 0.5, 0.5, 0.5, 0.18);
+        com.omni.power.Fx.burst(level, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(pos.x, pos.y, pos.z), 55, 0.5, 0.18);
         Fx.burst(level, ParticleTypes.CLOUD, pos, 18, 0.6, 0.06);
         Fx.expandingRing(level, Fx.dust(0xC98A3D, 1.7f),
                 pos.add(0, -0.3, 0), 0.3, held.chunk ? 3.2 : 2.4, 6, 1);
+        // The boulder dents the ground it lands on (dev12):
+        // shallow surface crack, soft/stone only, gated +
+        // repair-tracked. Walls above surface height and
+        // crafted hard blocks are not eaten.
+        UltDestruction.crackSurface(level, pos,
+                held.chunk ? 2.2 : 1.7, held.chunk ? 18 : 12,
+                1.6f, 0, 0xB08968);
         Fx.soundAt(level, pos, SoundEvents.STONE_BREAK, 1.2f, 0.55f);
         Fx.shakeNearby(level, pos, 10, 0.7f, 3f, 8);
         // Direct + small AoE, balanced (docs/BALANCE.md).
@@ -326,9 +408,7 @@ public final class BoulderThrow {
                         block.time = 1; // never times out while held
                         if (now % 6 == 0
                                 && player.level() instanceof ServerLevel level) {
-                            level.sendParticles(ParticleTypes.CLOUD,
-                                    block.getX(), block.getY() + 0.2, block.getZ(),
-                                    1, 0.3, 0.1, 0.3, 0.01);
+                            com.omni.power.Fx.burst(level, ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(block.getX(), block.getY() + 0.2, block.getZ()), 1, 0.3, 0.01);
                         }
                         // Aim indicator: dust line from boulder
                         // toward the crosshair direction.
@@ -337,15 +417,16 @@ public final class BoulderThrow {
                             Vec3 from = block.position().add(0, 0.5, 0);
                             for (double t = 1.2; t <= 4.8; t += 1.2) {
                                 Vec3 p = from.add(look.scale(t));
-                                level.sendParticles(
-                                        Fx.dust(0xFFC94D, 1.1f),
-                                        p.x, p.y, p.z, 1, 0, 0, 0, 0);
+                                com.omni.power.Fx.burst(level, Fx.dust(0xFFC94D, 1.1f), new net.minecraft.world.phys.Vec3(p.x, p.y, p.z), 1, 0, 0);
                             }
                         }
                     }
                 }
             }
             if (held.thrown) {
+                for (FallingBlockEntity block : held.blocks) {
+                    if (!block.isRemoved()) pathTick(held, block);
+                }
                 // Impact when a block lands / stops / is removed by landing.
                 held.blocks.removeIf(block -> {
                     boolean hit = block.isRemoved() || block.onGround()

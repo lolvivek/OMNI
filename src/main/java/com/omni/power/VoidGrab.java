@@ -1,5 +1,7 @@
 package com.omni.power;
 
+import com.omni.registry.ModSounds;
+
 import com.omni.capability.OmniCapability;
 import com.omni.capability.OmniData;
 import net.minecraft.ChatFormatting;
@@ -28,7 +30,7 @@ import java.util.UUID;
  * front of you, following your look. Cast again (R) to THROW them
  * where you aim. If the hold timer ends they auto-throw.
  * Sneak + cast = MASS GRAB: a whole cluster around you (cap by
- * mastery, perf-capped for large servers).
+ * tier, perf-capped for large servers).
  *
  * Players can be grabbed (PvP) but break free after 3 seconds.
  * Bosses / huge mobs are immune. All server-authoritative; the
@@ -59,6 +61,11 @@ public final class VoidGrab {
      *  the impact destroys blocks (UltDestruction). */
     private static final Map<UUID, long[]> IMPACT_WATCH = new HashMap<>();
     private static final Map<UUID, LivingEntity> IMPACT_ENTITIES = new HashMap<>();
+    /** Shared terrain budget per throw (dev12): every body
+     *  from one cast draws from the same VOID_TOTAL_CAP, so
+     *  a 24-body mass grab cannot crater 24 full craters. */
+    private static final Map<UUID, int[]> IMPACT_BUDGET =
+            new HashMap<>();
     private static final Set<UUID> HELD_IDS = new HashSet<>();
 
     public static boolean isHolding(ServerPlayer player) {
@@ -89,7 +96,7 @@ public final class VoidGrab {
     }
 
     /** Cast entry (stamina already paid by OmniLogic; refunded on whiff). */
-    public static void cast(ServerPlayer player, float scale, int mastery,
+    public static void cast(ServerPlayer player, float scale, int powerTier,
                             float paidCost) {
         if (!(player.level() instanceof ServerLevel level)) return;
         long now = level.getGameTime();
@@ -104,7 +111,7 @@ public final class VoidGrab {
             }
             targets.sort((a, b) -> Double.compare(
                     a.distanceToSqr(player), b.distanceToSqr(player)));
-            int cap = OmniData.massGrabCap(mastery);
+            int cap = OmniData.massGrabCap();
             if (targets.size() > cap) targets = new ArrayList<>(targets.subList(0, cap));
         } else {
             Vec3 eye = player.getEyePosition();
@@ -117,7 +124,7 @@ public final class VoidGrab {
             }
             targets.sort((a, b) -> Double.compare(
                     a.distanceToSqr(player), b.distanceToSqr(player)));
-            int cap = OmniData.grabCap(mastery);
+            int cap = OmniData.grabCap();
             if (targets.size() > cap) targets = new ArrayList<>(targets.subList(0, cap));
         }
         // Bosses/huge mobs: cannot be held, but the rift still
@@ -156,7 +163,7 @@ public final class VoidGrab {
                     ? "Void Grasp: nothing to grab nearby!"
                     : "Void Grasp: aim at a target to grab it!")
                     .withStyle(ChatFormatting.RED), true);
-            AbilityUtil.sound(player, SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.6f);
+            AbilityUtil.sound(player, ModSounds.POWER_DENY.get(), 0.6f, 0.6f);
             return;
         }
         Grab grab = new Grab(player, mass, scale, now);
@@ -173,7 +180,15 @@ public final class VoidGrab {
             }
         }
         GRABS.put(player.getUUID(), grab);
-        int tier = Fx.tier(mastery);
+        // Hold pose: tendril grip frame frozen until the
+        // throw cast replaces it.
+        com.omni.network.ModNetwork.CHANNEL.send(
+                net.minecraftforge.network.PacketDistributor
+                        .TRACKING_ENTITY_AND_SELF.with(() -> player),
+                new com.omni.network.CastAnimPacket(player.getId(),
+                        com.omni.power.CastType.PULL,
+                        "Void Grasp", -1));
+        int tier = Fx.tier(powerTier);
         Fx.charge(player, ParticleTypes.PORTAL, Fx.dust(0x9B5DE5, 1.9f),
                 6, 3.0 * Fx.sizeMul(tier));
         Fx.flash(level, player.position().add(0, 1.2, 0), 0x9B5DE5, tier);
@@ -201,7 +216,8 @@ public final class VoidGrab {
     private static void doThrow(Grab grab, boolean auto) {
         ServerPlayer player = grab.caster;
         Vec3 look = player.getLookAngle();
-        double speed = grab.mass ? 1.85 : 2.15;
+        double speed = grab.mass ? 2.6 : 3.0; // dev44 long range
+        int[] budget = {UltDestruction.VOID_TOTAL_CAP};
         for (LivingEntity e : grab.held) {
             HELD_IDS.remove(e.getUUID());
             if (!e.isAlive()) continue;
@@ -217,6 +233,7 @@ public final class VoidGrab {
             IMPACT_WATCH.put(e.getUUID(), new long[]{
                     player.level().getGameTime() + 70, grab.mass ? 1 : 0});
             IMPACT_ENTITIES.put(e.getUUID(), e);
+            IMPACT_BUDGET.put(e.getUUID(), budget);
             if (player.level() instanceof ServerLevel level) {
                 Fx.burst(level, ParticleTypes.PORTAL,
                         e.position().add(0, 1, 0), 18, 0.45, 0.12);
@@ -264,6 +281,7 @@ public final class VoidGrab {
                 if (e == null || !e.isAlive()
                         || !(e.level() instanceof ServerLevel level)) {
                     done.add(id);
+                    IMPACT_BUDGET.remove(id);
                     return;
                 }
                 long now = level.getGameTime();
@@ -274,15 +292,33 @@ public final class VoidGrab {
                         // LOGICAL: crater only where the thrown
                         // body actually impacts, shallow like a
                         // body slam - not where it was grabbed.
-                        UltDestruction.destroyEllipsoid(level,
-                                e.position().add(0, 0.3, 0),
-                                watch[1] == 1 ? UltDestruction.VOID_MASS
-                                        : UltDestruction.VOID_IMPACT,
-                                0x9B5DE5, true);
+                        // Draws from the cast's shared budget.
+                        var shape = watch[1] == 1
+                                ? UltDestruction.VOID_MASS
+                                : UltDestruction.VOID_IMPACT;
+                        int[] budget = IMPACT_BUDGET.get(id);
+                        int left = budget == null
+                                ? shape.cap() : budget[0];
+                        if (left > 0) {
+                            int broke = UltDestruction
+                                    .destroyEllipsoid(level,
+                                            e.position()
+                                                    .add(0, 0.3, 0),
+                                            new UltDestruction.Shape(
+                                                    shape.rx(),
+                                                    shape.ry(),
+                                                    Math.min(shape.cap(),
+                                                            left),
+                                                    shape
+                                                            .hardnessBonus()),
+                                            0x9B5DE5, true);
+                            if (budget != null) budget[0] -= broke;
+                        }
                         Fx.burst(level, ParticleTypes.PORTAL,
                                 e.position().add(0, 0.8, 0), 36, 0.8, 0.14);
                     }
                     done.add(id);
+                    IMPACT_BUDGET.remove(id);
                 }
             });
             done.forEach(id -> {
@@ -329,6 +365,8 @@ public final class VoidGrab {
             if (now % 20 == 0) {
                 for (LivingEntity e : grab.held) {
                     AbilityUtil.hurt(player, e, 2.2f * grab.scale);
+                    // Lifesteal: recover HP per grabbed enemy, capped.
+                    player.heal(Math.min(0.35f, Math.max(0f, player.getMaxHealth() - player.getHealth())));
                 }
             }
             // Hold cluster in front, following the caster's look.
@@ -365,10 +403,9 @@ public final class VoidGrab {
                     int beads = Math.max(2, (int) (ropeLen / 0.55));
                     for (int b = 0; b <= beads; b++) {
                         Vec3 p = hand.lerp(chest, (double) b / beads);
-                        level.sendParticles(b % 2 == 0
+                        com.omni.power.Fx.burst(level, b % 2 == 0
                                         ? Fx.dust(0x9B5DE5, 1.15f)
-                                        : Fx.dust(0x14041F, 1.15f),
-                                p.x, p.y, p.z, 1, 0, 0, 0, 0);
+                                        : Fx.dust(0x14041F, 1.15f), new net.minecraft.world.phys.Vec3(p.x, p.y, p.z), 1, 0, 0);
                     }
                     // Helix coils: 2 turns around the body, rotating,
                     // radius tightens 0.85 -> 0.55 over the hold.
@@ -385,10 +422,9 @@ public final class VoidGrab {
                         double cx = e.getX() + Math.cos(ang) * radius;
                         double cz = e.getZ() + Math.sin(ang) * radius;
                         double cy = e.getY() + 0.15 + t * height;
-                        level.sendParticles(k % 2 == 0
+                        com.omni.power.Fx.burst(level, k % 2 == 0
                                         ? Fx.dust(0xC77DFF, 1.45f)
-                                        : Fx.dust(0x14041F, 1.45f),
-                                cx, cy, cz, 1, 0, 0, 0, 0);
+                                        : Fx.dust(0x14041F, 1.45f), new net.minecraft.world.phys.Vec3(cx, cy, cz), 1, 0, 0);
                     }
                 }
             }

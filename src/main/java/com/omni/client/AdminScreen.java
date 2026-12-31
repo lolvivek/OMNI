@@ -17,11 +17,11 @@ import java.util.List;
 /**
  * Admin panel (v3.6.5 slim redesign, owner): ONLY the
  * 8 Main Powers with Enable/Disable toggles + a
- * Cooldowns True/False toggle. Disabled = new players
- * cannot awaken that power (existing holders keep it,
- * /omni power set still equips it). Force awakening is
- * a command now: /omni awakening force <player> [power].
- * Every click is re-validated server-side. CLIENT ONLY.
+ * Cooldowns True/False toggle. Short-text rule (dev12):
+ * labels/hover are a few words; the detail is behind
+ * the "?" icon. Force awakening is a command:
+ * /omni awakening force <player> [power]. Every click
+ * is re-validated server-side. CLIENT ONLY.
  */
 public class AdminScreen extends Screen {
     private int disabledMask;
@@ -78,18 +78,19 @@ public class AdminScreen extends Screen {
 
         btn(px + pw - 28, py + 5, 18, 16, "X", this::onClose);
 
-        // 8 power rows: name label (render) + toggle button.
+        // 9 power rows (ARCHEART added): name + toggle.
+        // 18px rows keep 9 powers + cooldowns inside panel.
         List<String> names = List.copyOf(Powers.COMMAND_NAMES.keySet());
         int rowY = py + 42;
         for (int i = 0; i < names.size(); i++) {
             String cmd = names.get(i);
             boolean disabled = (disabledMask & (1 << i)) != 0;
-            btn(inner + innerW - 92, rowY + i * 20, 92, 16,
+            btn(inner + innerW - 92, rowY + i * 18, 92, 15,
                     disabled ? "§cDISABLED" : "§aENABLED",
                     () -> send(AdminLogic.TOGGLE_POWER, cmd));
         }
         // Cooldowns True/False row.
-        int cdY = rowY + 8 * 20 + 6;
+        int cdY = rowY + names.size() * 18 + 6;
         btn(inner + innerW - 92, cdY, 92, 16,
                 cooldownsEnabled ? "§aTRUE" : "§cFALSE",
                 () -> send(AdminLogic.TOGGLE_COOLDOWNS, ""));
@@ -105,8 +106,7 @@ public class AdminScreen extends Screen {
         g.fill(px, py + 25, px + pw, py + 26, 0xFFFFC94D);
         g.drawString(font, "OMNI ADMIN", inner, py + 9,
                 0xFFFFC94D, true);
-        g.drawString(font,
-                "Disabled = new players cannot awaken it.",
+        g.drawString(font, "Off = cannot awaken",
                 inner, py + 29, 0xFFAAAAAA, true);
 
         List<String> names = List.copyOf(Powers.COMMAND_NAMES.keySet());
@@ -120,15 +120,51 @@ public class AdminScreen extends Screen {
             g.drawString(font,
                     power != null ? power.displayName()
                             : names.get(i).toUpperCase(),
-                    inner + 2, rowY + i * 20 + 4, color, true);
+                    inner + 2, rowY + i * 18 + 4, color, true);
         }
-        int cdY = rowY + 8 * 20 + 6;
+        int cdY = rowY + names.size() * 18 + 6;
         g.drawString(font, "Cooldowns", inner + 2, cdY + 4,
                 0xFFFFFFFF, true);
-        g.drawString(font,
-                "Existing holders keep disabled powers.",
-                inner, py + ph - 13, 0xFF888888, true);
-
         super.render(g, mouseX, mouseY, partialTick);
+        // Short hover on toggles; detail behind "?".
+        List<Component> tooltip = null;
+        int toggleX = inner + pw - 20 - 92;
+        for (int i = 0; i < names.size(); i++) {
+            int y = rowY + i * 18;
+            if (mouseX >= toggleX && mouseX < toggleX + 92
+                    && mouseY >= y && mouseY < y + 15) {
+                boolean disabled =
+                        (disabledMask & (1 << i)) != 0;
+                tooltip = HelpTip.lines(disabled
+                        ? "Click: enable power"
+                        : "Click: disable power");
+            }
+        }
+        if (mouseX >= toggleX && mouseX < toggleX + 92
+                && mouseY >= cdY && mouseY < cdY + 16) {
+            tooltip = HelpTip.lines(cooldownsEnabled
+                    ? "Click: cooldowns off"
+                    : "Click: cooldowns on");
+        }
+        if (HelpTip.drawIcon(g, font, px + pw - 44,
+                py + 5, mouseX, mouseY,
+                0xFFFFC94D, 0xFF888888)) {
+            tooltip = HelpTip.detail("Omni Admin",
+                    "Disabled power: new players"
+                            + " cannot awaken it.",
+                    "Existing holders keep"
+                            + " their power.",
+                    "Admins can still equip it:"
+                            + " /omni power set.",
+                    "Force awakening:"
+                            + " /omni awakening force"
+                            + " <player> [power].",
+                    "Cooldowns off: abilities"
+                            + " have no cooldown.");
+        }
+        if (tooltip != null) {
+            g.renderComponentTooltip(font, tooltip,
+                    mouseX, mouseY);
+        }
     }
 }

@@ -49,90 +49,104 @@ public class OmniData implements INBTSerializable<CompoundTag> {
     public int charXp = 0;
     public int statPoints = 0;
 
-    /** Souls-like 6 stats (v3.6.0). Field names/NBT keys for
-     *  the original four are kept for migration:
-     *  statHealth=Vigor, statStamina=Endurance, statRegen,
-     *  statPower; Strength/Dexterity are new (start 0).
-     *  Stat ids: 0 Vigor, 1 Endurance, 2 Regen, 3 Power,
-     *  4 Strength, 5 Dexterity (9 = respec packet). */
-    public int statHealth = 0;    // Vigor: max HP
-    public int statStamina = 0;   // Endurance: stamina+regen
-    public int statRegen = 0;     // Regen: HP regen + heal rate
-    public int statPower = 0;     // Power: ability dmg, heal/2
-    public int statStrength = 0;  // melee/thrown dmg, knockback
-    public int statDexterity = 0; // speed/attack/cast/projectile
-    /** 110 total points: awakening +4, +2/level (Lv2-50 = 98),
-     *  mastery M25/50/75/100 +2 each (8). Char level banked
-     *  highest; stat level gated by mastery tranches so XP
-     *  farming alone cannot max stats early. Hard cap 40/stat,
-     *  tiers 1-20 full, 21-35 ~68%, 36-40 ~35%. */
-    public static final int[] STAT_CAPS = {40, 40, 40, 40, 40, 40};
+    /** Universal 5 stats (dev12): Strength, Speed, Stamina,
+     *  Power, HP. Ids in that order (9 = respec packet,
+     *  10-14 = refund). HP is the combined health stat: it
+     *  gives max HP, HP/s recovery and heal rate together. */
+    public static final int STAT_STRENGTH = 0;
+    public static final int STAT_SPEED = 1;
+    public static final int STAT_STAMINA = 2;
+    public static final int STAT_POWER = 3;
+    public static final int STAT_HP = 4;
+    public static final String[] STAT_NAMES = {
+            "Strength", "Speed", "Stamina", "Power", "HP"};
+    public int statStrength = 0; // melee/thrown dmg, knockback
+    public int statSpeed = 0;    // move/attack/cast/projectile
+    public int statStamina = 0;  // stamina pool + recovery
+    public int statPower = 0;    // ability dmg, heal/2
+    public int statHp = 0;       // max HP + HP/s + heal rate
+    /** 110 total points: awakening +12, +2/level (Lv2-50 = 98).
+     *  No mastery system (dev26): every ability/passive is
+     *  unlocked the moment the power is gained, and the
+     *  former milestone points are granted up front so the
+     *  110 total is unchanged. Caps: 50 per
+     *  stat, HP 80 (it replaces two old 40-cap stats, so a
+     *  fully invested old build migrates with no loss).
+     *  Soft tiers: points 1-20 full, 21-35 ~68%, 36-50 ~35%;
+     *  HP tiers are doubled (1-40 / 41-70 / 71-80) at half
+     *  rate per effect, so 80 HP = the old combined max of
+     *  both health effects and 40 HP = a 20+20 old split. */
+    public static final int[] STAT_CAPS = {50, 50, 50, 50, 80};
     public static float tiered(int points, float t1, float t2, float t3) {
-        int v = Math.max(0, Math.min(40, points));
+        int v = Math.max(0, Math.min(50, points));
         return Math.min(v, 20) * t1
                 + Math.max(0, Math.min(v, 35) - 20) * t2
                 + Math.max(0, v - 35) * t3;
     }
+    /** HP tiers: doubled widths, half rates (see above). */
+    public static float tieredHp(int points, float t1, float t2, float t3) {
+        int v = Math.max(0, Math.min(80, points));
+        return Math.min(v, 40) * t1
+                + Math.max(0, Math.min(v, 70) - 40) * t2
+                + Math.max(0, v - 70) * t3;
+    }
     public static float effectiveStat(int points) {
         return tiered(points, 1f, 0.68f, 0.35f);
     }
+    /** HP stat: bonus max HP, max +29.5 at 80. */
     public float healthStatBonus() {
-        return tiered(statHealth, 0.90f, 0.65f, 0.35f);
+        return tieredHp(statHp, 0.45f, 0.325f, 0.175f);
     }
     public float staminaStatBonus() {
         return tiered(statStamina, 2.5f, 1.75f, 1.0f);
     }
-    /** HP/s passive regen from Regen stat. */
-    public float regenHpPerSecond() {
-        return tiered(statRegen, 0.050f, 0.035f, 0.020f);
+    /** HP/s passive recovery from the HP stat, max ~1.63. */
+    public float hpRegenPerSecond() {
+        return tieredHp(statHp, 0.025f, 0.0175f, 0.010f);
     }
     public float powerStatBonusPct() {
-        return Math.min(40f, tiered(statPower, 1.3f, 0.8f, 0.4f));
+        return Math.min(44f, tiered(statPower, 1.3f, 0.8f, 0.4f));
     }
-    /** Per-point value of the NEXT point (K tooltip exact). */
-    public static float tierNextValue(int points, float t1,
-                                      float t2, float t3) {
-        if (points >= 40) return 0f;
-        return points < 20 ? t1 : points < 35 ? t2 : t3;
+    /** Per-point value of the NEXT point (K tooltip exact).
+     *  hp=true uses the doubled HP tier widths. */
+    public static float tierNextValue(int points, boolean hp,
+                                      float t1, float t2, float t3) {
+        if (points >= (hp ? 80 : 50)) return 0f;
+        int first = hp ? 40 : 20;
+        int second = hp ? 70 : 35;
+        return points < first ? t1 : points < second ? t2 : t3;
     }
-    /** Strength: melee + thrown damage %, cap +40 (Power parity). */
+    /** Strength: melee + thrown damage %, max +44 at 50
+     *  (+40 at 40, the old cap value). */
     public float strengthBonusPct() {
-        return Math.min(40f, tiered(statStrength, 1.3f, 0.8f, 0.4f));
+        return Math.min(44f, tiered(statStrength, 1.3f, 0.8f, 0.4f));
     }
     public float strengthMul() { return 1f + strengthBonusPct() / 100f; }
-    /** Strength knockback (ATTACK_KNOCKBACK addition, max ~0.31). */
+    /** Strength knockback (ATTACK_KNOCKBACK addition, max ~0.37). */
     public float strengthKnockback() {
         return tiered(statStrength, 0.010f, 0.007f, 0.004f);
     }
-    /** Endurance equip-load feel: knockback resistance, max ~0.065. */
-    public float enduranceKbResist() {
+    /** Stamina knockback resistance, max ~0.073 at 50. */
+    public float staminaKbResist() {
         return tiered(statStamina, 0.002f, 0.0014f, 0.0008f);
     }
-    /** Dexterity move speed %, hard cap +20. */
-    public float dexSpeedPct() {
-        return Math.min(20f, tiered(statDexterity, 0.65f, 0.4f, 0.2f));
+    /** Speed move speed %, max +22 at 50 (+20 at 40). */
+    public float speedPct() {
+        return Math.min(22f, tiered(statSpeed, 0.65f, 0.4f, 0.2f));
     }
-    /** Dexterity attack speed %, cap +20. */
-    public float dexAttackSpeedPct() { return dexSpeedPct(); }
-    /** Dexterity projectile speed %, cap +20. */
-    public float dexProjectilePct() { return dexSpeedPct(); }
-    public float dexProjectileMul() { return 1f + dexProjectilePct() / 100f; }
-    /** Dexterity cooldown + cast-lockout reduction %, cap 15. */
-    public float dexCooldownReductionPct() {
-        return Math.min(15f, tiered(statDexterity, 0.5f, 0.3f, 0.15f));
+    /** Speed attack speed %, same curve. */
+    public float speedAttackPct() { return speedPct(); }
+    /** Speed projectile speed %, same curve. */
+    public float speedProjectilePct() { return speedPct(); }
+    public float speedProjectileMul() { return 1f + speedProjectilePct() / 100f; }
+    /** Speed cooldown + cast-lockout reduction %, max ~16.8. */
+    public float speedCooldownReductionPct() {
+        return Math.min(16.75f, tiered(statSpeed, 0.5f, 0.3f, 0.15f));
     }
-    /** Mastery tranche cap on stat level. */
-    public static int statLevelCap(int mastery) {
-        if (mastery >= 75) return 50;
-        if (mastery >= 60) return 45;
-        if (mastery >= 40) return 35;
-        if (mastery >= 20) return 25;
-        return 15;
-    }
-    /** Level points: +2 per level 2..50, gated by mastery. */
-    public static int levelStatPoints(int charLevel, int mastery) {
-        int gated = Math.min(Math.max(1, charLevel), statLevelCap(mastery));
-        return Math.max(0, gated - 1) * 2;
+    /** Level points: +2 per level 2..50, no gate (dev26). */
+    public static int levelStatPoints(int charLevel) {
+        int lvl = Math.min(50, Math.max(1, charLevel));
+        return Math.max(0, lvl - 1) * 2;
     }
     public boolean starterPointsGranted = false;
     public int bossPointsEarned = 0;
@@ -151,57 +165,64 @@ public class OmniData implements INBTSerializable<CompoundTag> {
     }
     public int statValue(int stat) {
         return switch (stat) {
-            case 0 -> statHealth; case 1 -> statStamina;
-            case 2 -> statRegen; case 3 -> statPower;
-            case 4 -> statStrength; case 5 -> statDexterity;
+            case STAT_STRENGTH -> statStrength;
+            case STAT_SPEED -> statSpeed;
+            case STAT_STAMINA -> statStamina;
+            case STAT_POWER -> statPower;
+            case STAT_HP -> statHp;
             default -> 0;
         };
     }
     public int spentStatPoints() {
-        return statHealth + statStamina + statRegen + statPower
-                + statStrength + statDexterity;
+        return statStrength + statSpeed + statStamina
+                + statPower + statHp;
     }
-    public static final int[] MASTERY_POINT_MILESTONES =
-            {25, 50, 75, 100}; // +2 each = 8
-    public int masteryBonusMask = 0;
+    /** Spend (+1) or refund (-1) one point, cap/pool safe.
+     *  Total points (spent + unspent) never changes. Pure. */
+    public boolean changeStat(int stat, int delta) {
+        if (stat < 0 || stat >= STAT_CAPS.length) return false;
+        if (delta > 0 && (statPoints <= 0
+                || statValue(stat) >= STAT_CAPS[stat])) return false;
+        if (delta < 0 && statValue(stat) <= 0) return false;
+        if (delta != 1 && delta != -1) return false;
+        switch (stat) {
+            case STAT_STRENGTH -> statStrength += delta;
+            case STAT_SPEED -> statSpeed += delta;
+            case STAT_STAMINA -> statStamina += delta;
+            case STAT_POWER -> statPower += delta;
+            case STAT_HP -> statHp += delta;
+            default -> { return false; }
+        }
+        statPoints -= delta;
+        return true;
+    }
+    /** Respec: every spent point back to the pool. Pure. */
+    public int resetStats() {
+        int refund = spentStatPoints();
+        statStrength = statSpeed = statStamina = 0;
+        statPower = statHp = 0;
+        statPoints += refund;
+        return refund;
+    }
+    /** Dev26 migration: old saves may carry mastery NBT;
+     *  it is ignored on load and the former milestone
+     *  points are reconciled once (see OmniLogic). */
+    public boolean noMasteryMigration = false;
     public boolean statMigrationV35 = false;
     public boolean statMigrationV35b = false;
     public boolean statMigrationV35c = false;
-    /** Claim milestone points for current mastery; returns granted. */
-    public int claimMasteryMilestones(int mastery) {
-        int granted = 0;
-        for (int i = 0; i < MASTERY_POINT_MILESTONES.length; i++) {
-            if (mastery >= MASTERY_POINT_MILESTONES[i]
-                    && (masteryBonusMask & (1 << i)) == 0) {
-                masteryBonusMask |= (1 << i);
-                statPoints += 2;
-                granted += 2;
-            }
-        }
-        return granted;
+    /** Total points earned: awakening 12 + level(<=98) = 110. */
+    public static int earnedStatPoints(boolean awakened,
+                                       int charLevel) {
+        return (awakened ? 12 : 0) + levelStatPoints(charLevel);
     }
-    /** Retro grant (v3.5.0): extra +1/char level already
-     *  earned under old 1/level + milestone points. Pure. */
-    /** Total points earned: 4 + level(<=98) + mastery(<=8) = 110. */
-    public static int earnedStatPoints(boolean awakened, int charLevel,
-                                       int mastery, int bossEarned) {
-        int pts = (awakened ? 4 : 0)
-                + levelStatPoints(charLevel, mastery);
-        for (int mm : MASTERY_POINT_MILESTONES) {
-            if (mastery >= mm) pts += 2;
-        }
-        return pts;
-    }
-    public static int retroStatPoints(boolean awakened, int charLevel,
-            int mastery, int bossEarned, int spent, int unspent) {
-        return Math.max(0, earnedStatPoints(awakened, charLevel,
-                mastery, bossEarned) - spent - unspent);
+    public static int retroStatPoints(boolean awakened,
+            int charLevel, int spent, int unspent) {
+        return Math.max(0, earnedStatPoints(awakened, charLevel)
+                - spent - unspent);
     }
     /** Ability cooldown end ticks per slot (synced for HUD). */
     public long[] abilityCooldownEnd = new long[5];
-
-    /** powerId -> [masteryLevel, masteryXp]. Kept per learned power. */
-    public final Map<String, int[]> mastery = new HashMap<>();
 
     // ---------- v2.0.0: level, healing quest ----------
     /**
@@ -216,8 +237,13 @@ public class OmniData implements INBTSerializable<CompoundTag> {
     public int golemKills = 0;
     /** Healing unlocked forever once the quest is done. */
     public boolean healUnlocked = false;
-    /** Game tick when healing is ready again (cooldown). */
-    public long healCooldownEnd = 0;
+    /**
+     * Heal usage 0..1 (dev12 bar): 0 = fresh, 1 = limit
+     * reached, healing stops. Fills by HP healed, drains
+     * over ~20s while not healing (power/HealUse). Saved +
+     * synced: death/logout/re-press never reset it.
+     */
+    public float healUse = 0f;
     /**
      * Battle Mode (press B). false = Normal Mode (default): half
      * max HP, attacking abilities locked, healing + non-violent
@@ -228,44 +254,286 @@ public class OmniData implements INBTSerializable<CompoundTag> {
     /** Game tick when mode can be toggled again (3s anti-abuse). */
     public long modeCooldownEnd = 0;
 
-    /** Transient (not saved): tick of last ability use, for mastery-on-hit. */
+    // ---------- ARCHEART armor power (v4.0.0-dev) ----------
+    /** Locked-in suit design id (SuitDesign), "" = none.
+     *  The suit is WORN only in Battle mode; Normal mode
+     *  hides it. Stage 1: set by admin /omni suit set
+     *  (Workshop building is NOT built yet). Saved. */
+    public String lockedSuit = "";
+    /** Faceplate open (face visible, visor off). Saved. */
+    public boolean faceplateOpen = false;
+    /** Suit Power pool: redstone dust stack in chest slot 3,
+     *  1 dust = 100 Power, 0..6400, dust = ceil(power/100).
+     *  Drains in Battle only. Saved per suit. */
+    public float suitPower = 0f; // redstone pool 0..6400
+    /** Thunder charge buffer 0..6400, separate from dust,
+     *  spent FIRST (SuitPowerMath). Saved per suit. */
+    public float suitCharge = 0f;
+    /** Sharing: who built this suit. Creator name is shown
+     *  on the suit; builder UUID decides tier scaling
+     *  (non-builder = flat reduced factor, SuitPowerMath).
+     *  Empty = legacy/admin suit, treated as own. Saved.
+     *  Physical suit item/trade UI is stage 2. */
+    public String suitCreatorName = "";
+    public String suitCreatorUuid = "";
+    /** Workshop unlocked (ARCHEART awakening / power grant).
+     *  The Workshop screen itself is a later stage; the flag
+     *  is the persistent unlock it will check. Saved. */
+    public boolean workshopUnlocked = false;
+    /** Dev29 Leave Suit recall: real standing suit left in
+     *  the world. Battle (B) calls it back if it has Power;
+     *  no Power = "No Power" and Battle cancels. Saved. */
+    public String leftSuitId = "";
+    public String leftSuitStandUuid = "";
+    /** Transient recall flight in progress (stand entity
+     *  flies to the player, then attaches). Never saved. */
+    public transient String recallStandUuid = "";
+    public transient String recallSuitId = "";
+    public transient long recallStartTick = -1;
+    /** Transient: last thunder-charge tick (strike dedupe). */
+    public transient long lastSuitChargeTick = -1000;
+    /** Total usable suit Power: charge + dust. */
+    public float totalSuitPower() {
+        return com.omni.power.armor.SuitPowerMath.total(
+                suitPower, suitCharge);
+    }
+    /** Spend suit Power, charge buffer first, then dust.
+     *  Partial spend clamps at zero (drains); ability casts
+     *  check totalSuitPower() >= cost before calling. */
+    public void spendSuitPower(float cost) {
+        float[] left = com.omni.power.armor.SuitPowerMath
+                .spend(suitCharge, suitPower, cost);
+        suitCharge = left[0];
+        suitPower = left[1];
+    }
+    /** Is this player the suit's builder (sharing rule)?
+     *  Empty creator (legacy/admin) counts as own suit. */
+    public boolean isSuitBuilder(java.util.UUID playerUuid) {
+        return suitCreatorUuid == null || suitCreatorUuid.isEmpty()
+                || suitCreatorUuid.equals(playerUuid.toString());
+    }
+    /** Transient: game tick the suit started assembling
+     *  (entering Battle), -1 = already assembled / not worn.
+     *  Synced to viewers via SuitSyncPacket, never saved:
+     *  login/respawn always starts assembled or in Normal. */
+    public transient long suitAssemblyStartTick = -1;
+    /** Suit folded away by a Main Power switch (dev12 fix):
+     *  /omni power set to a non-ARCHEART power stows the
+     *  locked suit so Battle shows the NEW power's moves,
+     *  not the suit HUD/visor/flight. The suit stays owned
+     *  + locked (Power/condition/slots kept); it wears
+     *  again only on an explicit re-lock (Workshop / suit
+     *  item / admin suit set) or an ARCHEART grant - Battle
+     *  toggles alone never un-stow it. Saved, so relogging
+     *  in Battle keeps the new power, suit still folded. */
+    public boolean suitStowed = false;
+    /** Suit actually on the body right now. Battle mode works
+     *  with no Main Power (see toggleMode), so a locked suit
+     *  renders/passives apply in Battle regardless of powerId
+     *  (shared suits: other players can wear a built suit;
+     *  building/editing stays ARCHEART's Workshop job) -
+     *  unless a power switch stowed it (suitStowed). */
+    public boolean isSuitWorn() {
+        return battleMode && !suitStowed
+                && lockedSuit != null && !lockedSuit.isEmpty();
+    }
+    /** The locked BuiltSuit itself, or null. The mirror
+     *  fields (lockedSuit/suitSlots/suitPower) are only a
+     *  copy of this entry - never proof a suit exists. */
+    public com.omni.power.armor.BuiltSuit lockedBuiltSuit() {
+        if (lockedSuitId == null || lockedSuitId.isEmpty()) {
+            return null;
+        }
+        for (var suit : builtSuits) {
+            if (lockedSuitId.equals(suit.id)) return suit;
+        }
+        return null;
+    }
+    /** A real, not-destroyed suit is locked in: the entry
+     *  exists in builtSuits and its condition is above 0
+     *  (a stored 0 HP = destroyed, repair refuses it; a
+     *  legacy 0/0 entry migrates at full HP, so it counts
+     *  as live). Destruction removes the entry + lock, so
+     *  this goes false at once and stays false until the
+     *  player locks another suit - a stale mirror alone
+     *  (lockedSuit design + old suitSlots) can never cast,
+     *  fly, show the visor or run passives again. */
+    public boolean hasLiveLockedSuit() {
+        var suit = lockedBuiltSuit();
+        return suit != null
+                && (suit.maxHp <= 0f || suit.hp > 0f);
+    }
+    /** THE suit cast gate (dev12 destruction fix):
+     *  Battle + not stowed + a live locked suit. Normal
+     *  mode, a destroyed/removed suit, an unlocked suit
+     *  and a power-switch stow all fail here, so R, the
+     *  /omni suit cast test command and the ArcheartPower
+     *  fallback shells share one refusal. */
+    public boolean canUseSuitAbilities() {
+        return isSuitWorn() && hasLiveLockedSuit();
+    }
+    /** Legacy alias (client/SuitFlames still calls this). */
+    public boolean canCastSuitFeature() {
+        return canUseSuitAbilities();
+    }
+    /** Dead locked suit: worn but Power empty. Cannot move
+     *  (very slow), no abilities/flight, faceplate still
+     *  opens, only exit is B Normal mode + Workshop reload. */
+    public boolean isSuitDead() {
+        return isSuitWorn() && totalSuitPower() <= 0f;
+    }
+    /** Ability slots 1-5: universal three + empty 4-5,
+     *  always (dev22). Saved + self-synced via
+     *  SyncDataPacket NBT for the HUD. */
+    public String[] suitSlots =
+            com.omni.power.armor.SuitAbility.defaultSlots();
+    /** Universal-ability cooldown end ticks by ability id.
+     *  Serialised into the OmniData tag so SyncDataPacket
+     *  carries it to the client VisorHud sweep; cleared on
+     *  login, respawn and logout (ModEvents), so a saved
+     *  tag never restores a running suit cooldown. */
+    public transient java.util.Map<String, Long>
+            suitAbilityCooldownEnd = new java.util.HashMap<>();
+    /** Transient universal suit flight active (double jump).
+     *  Never saved: login/respawn starts grounded. */
+    public transient boolean suitFlying = false;
+    /** Transient server tick suit flight started + whether
+     *  it started grounded (early double-tap): drives the
+     *  takeoff grace in SuitLogic.tickFlight so the
+     *  touchdown exit cannot kill a grounded start on
+     *  the next tick. Cleared on flight stop / login. */
+    public transient long suitFlightStartTick = -1;
+    public transient boolean suitFlightStartedGrounded = false;
+    /** Transient Sprint-key afterburner active this tick
+     *  (SuitLogic.tickFlight, SuitFlightMath gate). Synced
+     *  to viewers via SuitSyncPacket so other players see
+     *  the long flames; never saved, cleared on flight
+     *  stop / login. */
+    public transient boolean suitAfterburning = false;
+    /** Transient sneak-descend/brake active this tick
+     *  (SuitLogic.tickFlight). Synced to viewers via
+     *  SuitSyncPacket so other players see the brake flame
+     *  flare; never saved, cleared like suitAfterburning. */
+    public transient boolean suitBraking = false;
+    /** Transient Y-wheel "Jets: Stop Flying" safe descend
+     *  (dev26): jets cut, controlled sink to touchdown,
+     *  no fall damage. Never saved. */
+    public transient boolean suitSafeDescend = false;
+    /** Built suits owned (Workshop stage 2, dev8): the
+     *  physical suits that can be locked, traded as items,
+     *  displayed and destroyed. The lockedSuit/suitPower/
+     *  suitCharge/suitSlots fields above are the WORN
+     *  mirror of the locked entry (SuitWorkshop.applyLocked
+     *  / storeWorn). Saved. */
+    public final java.util.List<com.omni.power.armor.BuiltSuit>
+            builtSuits = new java.util.ArrayList<>();
+    /** BuiltSuit.id locked in for Battle, "" = none.
+     *  Only ONE suit locked at a time. Saved. */
+    public String lockedSuitId = "";
+    /** Unsaved Workshop builder draft (dev12): blueprint,
+     *  fitted items, slots, name, trim, dust + edit
+     *  target. Saved, so closing the menu, logging out
+     *  or restarting the server keeps it; null = never
+     *  drafted. No items are held by a draft. */
+    public com.omni.power.armor.WorkshopDraft workshopDraft;
+    /** Transient workshop packet rate limit. */
+    public transient long lastWorkshopTick = -1000;
+    /** Worn mirror of the locked built suit's condition
+     *  (dev12): suitHp/suitMaxHp follow applyLocked /
+     *  storeWorn exactly like suitPower. Saved + self-synced
+     *  so HUD/K read condition without the Workshop list;
+     *  the BuiltSuit entry stays the persistent truth. */
+    public float suitHp = 0f;
+    public float suitMaxHp = 0f;
+    /** Transient: last damage that hit the worn suit
+     *  (dev12 HUD situation feed, carried by
+     *  SuitSyncPacket). Server game tick; -1 = none yet.
+     *  Never saved: a stale hit after logout is noise. */
+    public transient String lastDamageLabel = "";
+    public transient long lastDamageTick = -1;
+    /** Transient: last successful Workshop repair tick
+     *  (dev12 2s repair cooldown, server-enforced). */
+    public transient long lastSuitRepairTick = -1000;
+    /** Transient armor-stand/storage fly-in origin for the
+     *  assembly animation (SuitWorkshop.prepareFlyIn on
+     *  Battle entry; carried by SuitSyncPacket). Never
+     *  saved: login/respawn starts assembled or Normal. */
+    public transient double flyInX = 0;
+    public transient double flyInY = 0;
+    public transient double flyInZ = 0;
+    public transient long flyInStartTick = -1;
+    public transient boolean hasFlyIn = false;
+    /** Transient client held-key intent while suit-flying
+     *  (SuitFlightInputPacket, change-only): Sprint key =
+     *  boost, Jump key = sneak+jump hover cancel. A claim
+     *  only - tickFlight re-validates everything. Never
+     *  saved; cleared on flight stop / login, and a true
+     *  is only accepted while actually suit-flying. */
+    public transient boolean suitBoostHeld = false;
+    public transient boolean suitJumpHeld = false;
+    /** Transient STORM FLY state (TEMPEST slot 4, dev12;
+     *  power/StormFly + StormFlyMath). Never saved: login/
+     *  respawn/death/dimension start grounded. stormEndTick
+     *  = server tick the 12s flight expires;
+     *  stormLaunchTargetY = initial ~8-above-ground hover
+     *  band; stormSurgeHeld/stormJumpHeld = held-key intent
+     *  (same SuitFlightInputPacket as suit flight);
+     *  stormSurging/stormBraking = this tick's resolved
+     *  state, synced to viewers for the pose;
+     *  stormFallGraceEnd = landing fall-damage grace after
+     *  an airborne end. */
+    public transient boolean stormFlying = false;
+    public transient long stormStartTick = -1;
+    public transient long stormEndTick = -1;
+    public transient double stormLaunchTargetY = 0;
+    public transient boolean stormStartedGrounded = false;
+    public transient boolean stormSurgeHeld = false;
+    public transient boolean stormJumpHeld = false;
+    public transient boolean stormSurging = false;
+    public transient boolean stormBraking = false;
+    public transient long stormFallGraceEnd = -1;
+    /** Transient sneak+jump faceplate anti-spam stamp
+     *  (SuitLogic.toggleFaceplate, 3-tick floor). */
+    public transient long lastFaceplateToggleTick = -1000;
+
+    /** Transient (not saved): tick of last ability use. */
     public long lastAbilityTick = -1000;
-    /** Transient mastery anti-farm trackers (v3.1.0). */
-    public transient long hitXpCastTick = -1000;
-    public transient int hitXpThisCast = 0;
-    public transient long lastSurviveXpTick = -1000;
-    public transient long lastPassiveXpTick = -10000;
     // ---------- v2.7.0: Meteor Call (wings removed) ----------
     /** Game tick Meteor Call is ready again. Saved (HUD timer). */
     public long meteorCooldownEnd = 0;
+    /** Game tick TITANFIST ground repair is ready again.
+     *  Saved + synced (K-menu button shows the wait). */
+    public long groundRepairCooldownEnd = 0;
     /** Transient: game tick Void Grasp can grab again after a throw. */
     public transient long grabCooldownEnd = 0;
     /** Transient heal-over-time (v3.3.0): HP left to drip in,
      *  and ticks left. Not saved: death/logout ends it. */
     public transient float healOverTimeLeft = 0f;
     public transient int healOverTimeTicks = 0;
-    // Hold-to-heal channel (v3.5.0)
-    public transient boolean healChanneling = false;
+    // Hold-to-heal channel (v3.5.0). healChanneling rides
+    // the sync NBT so the client bar knows fill vs drain;
+    // login/respawn/logout clear it server-side (like the
+    // suit cooldowns) so persistence never restores it.
+    public boolean healChanneling = false;
+    /** Heal key currently held (server intent). Transient:
+     *  a stopped channel (full bar/HP/stamina) does not
+     *  auto-resume while held - release + press again. */
+    public transient boolean healHeld = false;
     /** Shadow Veil end game-tick (UMBRA slot 2, transient). */
     public transient long veilEndTick = 0;
-    public transient float healChannelLeft = 0f;
     public static final int GRAB_COOLDOWN_TICKS = 100; // 5s after throw
-    /** Mass-grab cap by mastery (server perf cap). */
-    public static int massGrabCap(int mastery) {
-        return mastery >= 100 ? 32 : 24;
-    }
-    /** Boulder hardness you can rip grows with mastery (obsidian 50: never). */
-    public static float boulderMaxHardness(int mastery) {
-        return 2f + mastery / 12f;
+    /** Mass-grab cap (server perf cap), full from awakening. */
+    public static int massGrabCap() { return 32; }
+    /** Boulder hardness you can rip (obsidian 50: never). */
+    public static float boulderMaxHardness() {
+        return 2f + FULL_TIER / 12f;
     }
     public static String formatCooldown(long ticks) {
         long sec = (ticks + 19) / 20;
         return (sec / 60) + ":" + String.format("%02d", sec % 60);
     }
-    /** Normal grab cap by mastery. */
-    public static int grabCap(int mastery) {
-        return mastery >= 100 ? 7 : 5;
-    }
+    /** Normal grab cap, full from awakening. */
+    public static int grabCap() { return 7; }
 
     // ---------- v2.2.0: The Warden ----------
     /** In Warden form (Battle Mode transform). Saved for client HUD,
@@ -302,7 +570,8 @@ public class OmniData implements INBTSerializable<CompoundTag> {
      *  Build repeat-build whitelist (0.35s). Pure/tested. */
     public static int castLockoutTicks(boolean woodBuild,
                                        int animDurationTicks) {
-        return woodBuild ? 7 : Math.max(5, animDurationTicks);
+        return woodBuild ? 5 : Math.max(4,
+                Math.round(animDurationTicks * 0.55f)); // dev24 responsive
     }
     public transient long lastCycleTick = -1000;
 
@@ -322,17 +591,41 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         powerId = id;
         learnedPowers.clear();
         learnedPowers.add(id);
-        mastery.computeIfAbsent(id, k -> new int[]{0, 0});
         return true;
     }
 
-    /** Admin override (/omni power set / admin GUI): replace main power. */
+    /**
+     * Admin override (/omni power set / awakening grant):
+     * replace main power. Stats are power-independent
+     * and survive a switch untouched; every ability of
+     * the new power is unlocked immediately (dev26).
+     * A real switch to a non-ARCHEART power stows any
+     * locked suit (suitStowed - it folds away instead of
+     * covering the new power's HUD/moves in Battle); an
+     * ARCHEART grant un-stows it. Re-granting the SAME
+     * power changes nothing about the suit. Old-power HUD
+     * timers (Soul Sword / Giant Tree / Shadow Veil) end
+     * with the switch. Pure state only - OmniLogic stops
+     * the live entities/forms/flight and syncs.
+     */
     public boolean adminSetPower(String id) {
         boolean isNew = !id.equals(powerId);
         powerId = id;
         learnedPowers.clear();
         learnedPowers.add(id);
-        mastery.computeIfAbsent(id, k -> new int[]{0, 0});
+        if ("archeart".equals(id)) {
+            suitStowed = false;
+        } else if (isNew) {
+            // dev44: latch ALWAYS on a real switch away,
+            // even with no locked suit (suit left standing
+            // nearby must not recall into Battle either).
+            suitStowed = true;
+        }
+        if (isNew) {
+            spectralSwordSeconds = 0;
+            treeSeconds = 0;
+            veilEndTick = 0;
+        }
         return isNew;
     }
 
@@ -357,61 +650,31 @@ public class OmniData implements INBTSerializable<CompoundTag> {
                                         float paid) {
         return Math.min(max, stamina + Math.max(0f, paid));
     }
-    /** Endurance owns stamina regen: 4/s base, max ~6.9/s. */
+    /** Stamina owns stamina recovery: 4/s base, max ~7.2/s. */
     public float staminaRegenPerSecond() {
         return 4f + tiered(statStamina, 0.09f, 0.06f, 0.03f);
     }
-    /** Heal channel rate: Regen full + Power at half rate. */
+    /** Heal channel rate: HP full + Power at half rate. */
     public float healMul() {
-        return 1f + tiered(statRegen, 0.01f, 0.007f, 0.004f)
+        return 1f + tieredHp(statHp, 0.005f, 0.0035f, 0.002f)
                 + powerStatBonusPct() / 200f;
     }
     /** Multiplier applied to ability damage. */
     public float powerScale() { return 1f + powerStatBonusPct() / 100f; }
 
-    public int masteryLevel(String id) {
-        int[] m = mastery.get(id);
-        return m == null ? 0 : m[0];
-    }
-    public int masteryXp(String id) {
-        int[] m = mastery.get(id);
-        return m == null ? 0 : m[1];
-    }
-    /** Mastery cap per power. Abilities unlock at 0 / 25 / 50. */
-    public static final int MAX_MASTERY = 100;
+    /** Fixed full power tier (dev26, no mastery): every
+     *  ability, passive and ult is unlocked at full
+     *  former-max scaling the moment a power is gained.
+     *  Ability actions receive this as {@code powerTier}
+     *  for range/duration/FX formulas. */
+    public static final int FULL_TIER = 100;
 
-    /**
-     * XP to go from {@code level} to level+1 (v3.1.0 softer
-     * late curve, MasteryXp): M85 total 16,985 (~15-20h active
-     * play), M100 total 24,525 prestige.
-     */
-    public static int xpForMasteryLevel(int level) {
-        return com.omni.power.MasteryXp.xpForLevel(level);
-    }
+    /** Fixed ability damage multiplier (former max). */
+    public static float abilityDamageScale() { return 1.50f; }
 
-    /**
-     * Damage multiplier from mastery (balance v2.1.0, PvP):
-     * 0.70x at M0 -> 1.60x at M100. With capped passives the
-     * total is ~0.70x at M0 and ~2.03x at M100 (was 1.0x/4.17x,
-     * which made basics OP early and ults absurd late).
-     * See docs/BALANCE.md.
-     */
-    public static float masteryScale(int mastery) {
-        return 0.50f + Math.min(MAX_MASTERY, Math.max(0, mastery)) * 0.010f; // low mastery 50%
-    }
-
-    // ---------- mastery passives (unlock automatically, no tree) ----------
-    // M10 +10% damage, M25 -10% stamina cost, M40 power passive,
-    // M55 +15% damage, M70 +50% stamina regen, M90 +10% damage
-    // (Master's Focus - v2.0.0 removed the constant aura particles,
-    // they were laggy), M100 capstone +20% damage + title, no aura.
-    public static float passiveDamageMul(int mastery) {
-        float mul = 1f;
-        if (mastery >= 10) mul *= 1.05f;
-        if (mastery >= 55) mul *= 1.07f;
-        if (mastery >= 90) mul *= 1.05f;
-        if (mastery >= 100) mul *= 1.08f; // capstone (total cap ~1.27x)
-        return mul;
+    // ---------- passives: all on from awakening ----------
+    public static float passiveDamageMul() {
+        return 1.05f * 1.07f * 1.05f * 1.08f;
     }
 
     // ---------- v2.0.0 level / HP / healing maths ----------
@@ -434,7 +697,6 @@ public class OmniData implements INBTSerializable<CompoundTag> {
     public static final int HEAL_WITCHES_NEEDED = 3;
     public static final int HEAL_GOLEMS_NEEDED = 2;
     public static final float HEAL_STAMINA_COST = 30f;
-    public static final int HEAL_COOLDOWN_TICKS = 160; // 8 seconds
     public static final int MODE_COOLDOWN_TICKS = 60; // 3 seconds
 
     /**
@@ -447,44 +709,42 @@ public class OmniData implements INBTSerializable<CompoundTag> {
     public static float battleLevelHealthBonus(int peakLevel) {
         return Math.min(32f, Math.max(0, peakLevel) * 0.64f);
     }
-    /** Battle mastery HP: +0.2/mastery, cap +20 (M100). */
-    public static float battleMasteryHealthBonus(int mastery) {
-        return Math.min(20f, Math.max(0, mastery) * 0.2f);
-    }
     /** Hard cap on Battle max HP (50 hearts). */
     public static final float BATTLE_HP_CAP = 100f;
     /** Heal-over-time duration: 4 seconds, drip every 4 ticks. */
     public static final int HEAL_HOT_TICKS = 80;
-    /** Hold H channel: full healAmount over 5s of holding,
-     *  stamina drains proportionally (30 total). Release
-     *  stops instantly + 0.5s lockout; using the full budget
-     *  (or hitting full HP / empty stamina) = 3s cooldown.
-     *  Taking damage halves the rate, never cancels. */
+    /** Legacy channel length, kept for healPerTick maths. */
     public static final int HEAL_CHANNEL_TICKS = 100;
-    public static final int HEAL_LOCKOUT_TICKS = 10;
-    public static final int HEAL_FULL_COOLDOWN_TICKS = 60;
     /**
-     * Hold-H heal rate HP/s: scales mastery + level + Regen
-     * stat (healMul = Regen full + Power half). M0/Lv0 ~1.2,
-     * M50/Lv25 ~2.5, M100/Lv50 ~3.8 base, up to ~5.5 with
-     * Regen/Power invested. Pure, unit-tested.
+     * Hold-H heal rate HP/s: full base from awakening,
+     * plus level + HP stat (healMul = HP full + Power
+     * half), up to ~5.5 invested. Pure, unit-tested.
      */
-    public static float healRatePerSecond(int mastery, int peakLevel,
+    public static float healRatePerSecond(int peakLevel,
                                           float healMul) {
-        float base = 1.2f
-                + Math.max(0, Math.min(100, mastery)) * 0.018f
+        float base = 1.2f + FULL_TIER * 0.018f
                 + Math.max(0, Math.min(50, peakLevel)) * 0.016f;
         return Math.min(5.5f, base * Math.max(1f, healMul));
     }
-    /** Full channel budget: 6 seconds at current rate. */
-    public static float healBudget(int mastery, int peakLevel,
+    /**
+     * Full heal bar in HP: HealUse.BURST_SECONDS (6s) at
+     * the current rate - the same burst the old per-press
+     * budget gave, now tracked by healUse instead.
+     */
+    public static float healBudget(int peakLevel,
                                    float healMul) {
-        return healRatePerSecond(mastery, peakLevel, healMul) * 6f;
+        return healRatePerSecond(peakLevel, healMul)
+                * com.omni.power.HealUse.BURST_SECONDS;
+    }
+    /** This player's full heal bar in HP. */
+    public float healBudget() {
+        return healBudget(peakLevel,
+                healMul());
     }
     /** Stamina per HP healed (constant, fair at every rate). */
     public static final float HEAL_STAMINA_PER_HP = 1.6f;
     public float healRatePerSecond() {
-        return healRatePerSecond(masteryLevel(powerId), peakLevel,
+        return healRatePerSecond(peakLevel,
                 healMul());
     }
     public static float healPerTick(int peakLevel, boolean hurt) {
@@ -504,11 +764,11 @@ public class OmniData implements INBTSerializable<CompoundTag> {
                     + Math.min(50, Math.max(0, peakLevel)) * 0.04f);
         }
         // Battle compressed growth: base 62 awakened, +level
-        // (cap +4) +mastery (cap +4) +health stat (max +29.5)
+        // (cap +4) +full-power (cap +4) +health stat (max +29.5)
         // = max 99.5. No health stat endgame = 70.
         float total = 62f
                 + Math.min(4f, Math.max(0, peakLevel) * 0.08f)
-                + Math.min(4f, masteryLevel(powerId) * 0.04f)
+                + Math.min(4f, FULL_TIER * 0.04f)
                 + healthStatBonus();
         return Math.min(99.5f, total);
     }
@@ -527,6 +787,11 @@ public class OmniData implements INBTSerializable<CompoundTag> {
     }
 
     /** Update peak level from vanilla XP level. @return true if it rose. */
+    /** Owner dev62: leveling up says exactly this, nothing else. */
+    public static String levelUpText(int level) {
+        return "Level up (" + level + ")";
+    }
+
     public boolean observeVanillaLevel(int vanillaLevel) {
         if (vanillaLevel > peakLevel) {
             peakLevel = vanillaLevel;
@@ -535,32 +800,18 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         return false;
     }
 
-    public static float effectiveCost(float baseCost, int mastery) {
-        return mastery >= 25 ? baseCost * 0.9f : baseCost;
+    public static float effectiveCost(float baseCost) {
+        return baseCost * 0.9f; // passive on from awakening
     }
-    public float effectiveRegenPerSecond(int mastery) {
-        return staminaRegenPerSecond() * (mastery >= 70 ? 1.5f : 1f);
+    public float effectiveRegenPerSecond() {
+        return staminaRegenPerSecond() * 1.5f; // passive on
     }
 
-    /** Visual tier 0..10: effects get denser/bigger every 10 mastery. */
-    public static int fxTier(int mastery) {
-        return Math.min(10, Math.max(0, mastery) / 10);
+    /** Visual tier 0..10 from a power tier (full = 10). */
+    public static int fxTier(int powerTier) {
+        return Math.min(10, Math.max(0, powerTier) / 10);
     }
     public static int xpForCharLevel(int level) { return 80 + level * 60; }
-
-    /** @return true if a mastery level-up happened. */
-    public boolean addMasteryXp(String id, int amount) {
-        int[] m = mastery.computeIfAbsent(id, k -> new int[]{0, 0});
-        m[1] += amount;
-        boolean leveled = false;
-        while (m[0] < MAX_MASTERY && m[1] >= xpForMasteryLevel(m[0])) {
-            m[1] -= xpForMasteryLevel(m[0]);
-            m[0]++;
-            leveled = true;
-        }
-        if (m[0] >= MAX_MASTERY) m[1] = 0; // capped: no banked XP
-        return leveled;
-    }
 
     /** @return true if a character level-up happened (+1 pt, +1 extra every 3 levels). */
     public boolean addCharXp(int amount) {
@@ -568,7 +819,7 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         boolean leveled = false;
         while (charXp >= xpForCharLevel(charLevel)) {
             charXp -= xpForCharLevel(charLevel);
-            charLevel++; // points reconciled gated by mastery tranche
+            charLevel++; // points reconciled by OmniLogic
             leveled = true;
         }
         return leveled;
@@ -605,27 +856,22 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         tag.putInt("charLevel", charLevel);
         tag.putInt("charXp", charXp);
         tag.putInt("statPoints", statPoints);
-        tag.putInt("statHealth", statHealth);
-        tag.putInt("statStamina", statStamina);
-        tag.putInt("statRegen", statRegen);
-        tag.putInt("statPower", statPower);
+        // Universal 5 stats (dev12). Legacy keys are never
+        // written again; deserialize migrates them once.
+        tag.putInt("statSchema", 2);
         tag.putInt("statStrength", statStrength);
-        tag.putInt("statDexterity", statDexterity);
-        CompoundTag m = new CompoundTag();
-        mastery.forEach((id, v) -> {
-            CompoundTag e = new CompoundTag();
-            e.putInt("level", v[0]);
-            e.putInt("xp", v[1]);
-            m.put(id, e);
-        });
-        tag.put("mastery", m);
+        tag.putInt("statSpeed", statSpeed);
+        tag.putInt("statStamina", statStamina);
+        tag.putInt("statPower", statPower);
+        tag.putInt("statHp", statHp);
         tag.putInt("peakLevel", peakLevel);
         tag.putInt("witchKills", witchKills);
         tag.putInt("golemKills", golemKills);
         tag.putBoolean("healUnlocked", healUnlocked);
-        tag.putLong("healCooldownEnd", healCooldownEnd);
+        tag.putFloat("healUse", healUse);
+        tag.putBoolean("healChanneling", healChanneling);
         tag.putLongArray("abilityCooldownEnd", abilityCooldownEnd);
-        tag.putInt("masteryBonusMask", masteryBonusMask);
+        tag.putBoolean("noMasteryMigration", noMasteryMigration);
         tag.putBoolean("statMigrationV35", statMigrationV35);
         tag.putBoolean("statMigrationV35b", statMigrationV35b);
         tag.putBoolean("starterPointsGranted", starterPointsGranted);
@@ -636,8 +882,61 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         tag.putLong("lastRespecMillis", lastRespecMillis);
         tag.putBoolean("soulSwordEnabled", soulSwordEnabled);
         tag.putBoolean("battleMode", battleMode);
+        tag.putBoolean("suitStowed", suitStowed);
+        tag.putString("lockedSuit", lockedSuit == null ? "" : lockedSuit);
+        tag.putBoolean("faceplateOpen", faceplateOpen);
+        tag.putFloat("suitPower", suitPower);
+        tag.putFloat("suitCharge", suitCharge);
+        tag.putFloat("suitHp", suitHp);
+        tag.putFloat("suitMaxHp", suitMaxHp);
+        tag.putString("suitCreatorName",
+                suitCreatorName == null ? "" : suitCreatorName);
+        tag.putString("suitCreatorUuid",
+                suitCreatorUuid == null ? "" : suitCreatorUuid);
+        tag.putBoolean("workshopUnlocked", workshopUnlocked);
+        tag.putString("leftSuitId",
+                leftSuitId == null ? "" : leftSuitId);
+        tag.putString("leftSuitStandUuid",
+                leftSuitStandUuid == null ? ""
+                        : leftSuitStandUuid);
+        net.minecraft.nbt.ListTag slots = new net.minecraft.nbt.ListTag();
+        for (String id : com.omni.power.armor.SuitAbility
+                .defaultSlots()) {
+            slots.add(net.minecraft.nbt.StringTag.valueOf(id));
+        }
+        tag.put("suitSlots", slots);
+        // Ability cooldowns ride the sync tag (VisorHud
+        // sweep). Only the three universal ids with a
+        // future end tick are written.
+        CompoundTag suitCds = new CompoundTag();
+        if (suitAbilityCooldownEnd != null) {
+            suitAbilityCooldownEnd.forEach((id, end) -> {
+                if (end != null && end > 0
+                        && (com.omni.power.armor.SuitAbility
+                                .byId(id) != null
+                        || com.omni.power.armor.SuitExclusive
+                                .byId(id) != null)) {
+                    suitCds.putLong(id, end);
+                }
+            });
+        }
+        tag.put("suitAbilityCooldownEnd", suitCds);
+        // Workshop stage 2: built suits + lock. storeWorn
+        // first so the saved/synced list carries the Power
+        // actually spent while worn (cheap field copies).
+        com.omni.power.armor.SuitWorkshop.storeWorn(this);
+        net.minecraft.nbt.ListTag built = new net.minecraft.nbt.ListTag();
+        for (var suit : builtSuits) built.add(suit.toTag());
+        tag.put("builtSuits", built);
+        tag.putString("lockedSuitId",
+                lockedSuitId == null ? "" : lockedSuitId);
+        // Builder draft (dev12): empty compound = none.
+        tag.put("workshopDraft", workshopDraft == null
+                ? new CompoundTag() : workshopDraft.toTag());
         tag.putLong("modeCooldownEnd", modeCooldownEnd);
         tag.putLong("meteorCooldownEnd", meteorCooldownEnd);
+        tag.putLong("groundRepairCooldownEnd",
+                groundRepairCooldownEnd);
         tag.putBoolean("wardenForm", wardenForm);
         tag.putLong("wardenWeaknessEnd", wardenWeaknessEnd);
         tag.putInt("pendingWeaknessSeconds", pendingWeaknessSeconds);
@@ -698,26 +997,56 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         stamina = tag.getFloat("stamina");
         charLevel = Math.max(1, tag.getInt("charLevel"));
         charXp = tag.getInt("charXp");
-        statPoints = tag.getInt("statPoints");
-        statHealth = tag.getInt("statHealth");
-        statStamina = tag.getInt("statStamina");
-        statRegen = tag.getInt("statRegen");
-        statPower = tag.getInt("statPower");
-        // Migration: old saves have no Strength/Dexterity -> 0;
-        // Health/Stamina/Power/Regen keep their points as
-        // Vigor/Endurance/Power/Regen. Respec refunds all.
-        statStrength = tag.getInt("statStrength");
-        statDexterity = tag.getInt("statDexterity");
+        statPoints = Math.max(0, tag.getInt("statPoints"));
+        if (tag.getInt("statSchema") >= 2
+                || tag.contains("statHp")
+                || tag.contains("statSpeed")) {
+            statStrength = tag.getInt("statStrength");
+            statSpeed = tag.getInt("statSpeed");
+            statStamina = tag.getInt("statStamina");
+            statPower = tag.getInt("statPower");
+            statHp = tag.getInt("statHp");
+        } else {
+            // Legacy 6-stat migration (dev12), no point loss:
+            // HP = old max-HP points + old HP-recovery points
+            // combined (cap 80 covers 40+40), Speed = old
+            // speed points, Stamina/Strength/Power keep theirs.
+            // Spent + unspent total is preserved exactly.
+            statStrength = tag.getInt("statStrength");
+            statSpeed = tag.getInt("statDexterity");
+            statStamina = tag.getInt("statStamina");
+            statPower = tag.getInt("statPower");
+            statHp = Math.max(0, tag.getInt("statHealth"))
+                    + Math.max(0, tag.getInt("statRegen"));
+        }
+        // Clamp to caps; any excess (corrupt/over-cap save)
+        // is refunded to the pool, never deleted.
+        int[] migrated = {statStrength, statSpeed, statStamina,
+                statPower, statHp};
+        for (int i = 0; i < migrated.length; i++) {
+            if (migrated[i] > STAT_CAPS[i]) {
+                statPoints += migrated[i] - STAT_CAPS[i];
+                migrated[i] = STAT_CAPS[i];
+            }
+            migrated[i] = Math.max(0, migrated[i]);
+        }
+        statStrength = migrated[STAT_STRENGTH];
+        statSpeed = migrated[STAT_SPEED];
+        statStamina = migrated[STAT_STAMINA];
+        statPower = migrated[STAT_POWER];
+        statHp = migrated[STAT_HP];
         peakLevel = Math.max(0, tag.getInt("peakLevel"));
         witchKills = Math.max(0, tag.getInt("witchKills"));
         golemKills = Math.max(0, tag.getInt("golemKills"));
         healUnlocked = tag.getBoolean("healUnlocked");
-        healCooldownEnd = tag.getLong("healCooldownEnd");
+        healUse = com.omni.power.HealUse.clamp01(
+                tag.getFloat("healUse"));
+        healChanneling = tag.getBoolean("healChanneling");
         long[] cds = tag.getLongArray("abilityCooldownEnd");
         abilityCooldownEnd = new long[5];
         System.arraycopy(cds, 0, abilityCooldownEnd, 0,
                 Math.min(5, cds.length));
-        masteryBonusMask = tag.getInt("masteryBonusMask");
+        noMasteryMigration = tag.getBoolean("noMasteryMigration");
         statMigrationV35 = tag.getBoolean("statMigrationV35");
         statMigrationV35b = tag.getBoolean("statMigrationV35b");
         starterPointsGranted = tag.getBoolean("starterPointsGranted");
@@ -729,11 +1058,133 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         soulSwordEnabled = !tag.contains("soulSwordEnabled")
                 || tag.getBoolean("soulSwordEnabled");
         // v2.1.0: old "branchChoices" NBT (branching tree, removed)
-        // is ignored on load - old saves keep mastery/heal/level.
+        // is ignored on load - old saves keep heal/level.
         battleMode = tag.getBoolean("battleMode");
+        // Power-switch suit stow (dev12): old saves have no
+        // key -> false, suit wears exactly as before.
+        suitStowed = tag.getBoolean("suitStowed");
+        // Armor stage 1: old saves have no keys -> no suit.
+        lockedSuit = tag.getString("lockedSuit");
+        faceplateOpen = tag.getBoolean("faceplateOpen");
+        suitPower = tag.contains("suitPower")
+                ? Math.max(0f, Math.min(16000f,
+                        tag.getFloat("suitPower"))) : 0f;
+        suitCharge = tag.contains("suitCharge")
+                ? com.omni.power.armor.SuitPowerMath
+                        .clampCharge(tag.getFloat("suitCharge"))
+                : 0f;
+        // Condition mirror (dev12): legacy saves have no
+        // keys -> 0/0 here, then applyLocked below fills
+        // the true (migrated full) values from the suit.
+        suitHp = Math.max(0f, tag.getFloat("suitHp"));
+        suitMaxHp = Math.max(0f, tag.getFloat("suitMaxHp"));
+        suitCreatorName = tag.getString("suitCreatorName");
+        suitCreatorUuid = tag.getString("suitCreatorUuid");
+        workshopUnlocked = tag.getBoolean("workshopUnlocked");
+        leftSuitId = tag.getString("leftSuitId");
+        leftSuitStandUuid = tag.getString("leftSuitStandUuid");
+        // Dev22: legacy slot assignments are ignored -
+        // slots 1-3 are always the universal abilities.
+        suitSlots = com.omni.power.armor.SuitAbility
+                .defaultSlots();
+        // Ability cooldowns: tolerant load, universal ids
+        // only; the pre-dev22 key is read too so a sync tag
+        // from an older build still sweeps correctly.
+        suitAbilityCooldownEnd = new java.util.HashMap<>();
+        for (String key : new String[]{
+                "suitAbilityCooldownEnd",
+                "suitFeatureCooldownEnd"}) {
+            CompoundTag suitCds = tag.getCompound(key);
+            for (String id : suitCds.getAllKeys()) {
+                long end = suitCds.getLong(id);
+                if (end > 0 && (com.omni.power.armor
+                        .SuitAbility.byId(id) != null
+                        || com.omni.power.armor.SuitExclusive
+                                .byId(id) != null)) {
+                    suitAbilityCooldownEnd.put(id, end);
+                }
+            }
+        }
+        // Workshop stage 2: built suits + lock, with legacy
+        // migration. A dev7 save has lockedSuit (design) but
+        // no builtSuits: it becomes one built suit keeping
+        // Power, charge and creator, locked in (universal
+        // slots, legacy features cleared).
+        builtSuits.clear();
+        net.minecraft.nbt.ListTag built = tag.getList("builtSuits", 10);
+        java.util.Set<String> seenSuitIds = new java.util.HashSet<>();
+        for (int i = 0; i < built.size()
+                && builtSuits.size()
+                        < com.omni.power.armor.SuitWorkshop
+                                .MAX_BUILT_SUITS; i++) {
+            var suit = com.omni.power.armor.BuiltSuit.fromTag(
+                    built.getCompound(i));
+            // Dedupe by id on load (first wins): a duplicated
+            // entry must never become two suits.
+            if (seenSuitIds.add(suit.id)) builtSuits.add(suit);
+        }
+        lockedSuitId = tag.getString("lockedSuitId");
+        var lockedBuilt = com.omni.power.armor.SuitWorkshop
+                .find(this, lockedSuitId);
+        if (lockedBuilt == null
+                && com.omni.power.armor.SuitDesign
+                        .byId(lockedSuit) != null) {
+            // Legacy locked design with no matching built
+            // suit: migrate it (also covers mixed saves).
+            var design = com.omni.power.armor.SuitDesign
+                    .byId(lockedSuit);
+            var migratedSuit = new com.omni.power.armor
+                    .BuiltSuit(design.id, design.displayName,
+                    suitCreatorName, suitCreatorUuid);
+            migratedSuit.features = com.omni.power.armor
+                    .SuitAbility.emptyFeatures();
+            migratedSuit.slots = com.omni.power.armor
+                    .SuitAbility.defaultSlots();
+            migratedSuit.power = suitPower;
+            migratedSuit.charge = suitCharge;
+            builtSuits.add(migratedSuit);
+            lockedSuitId = migratedSuit.id;
+            lockedBuilt = migratedSuit;
+        }
+        if (lockedBuilt != null) {
+            // Worn mirror follows the locked built suit.
+            com.omni.power.armor.SuitWorkshop.applyLocked(this);
+        } else {
+            // No locked built suit (none locked, destroyed,
+            // or an unknown legacy design with an empty
+            // collection): the mirror must not survive on
+            // its own - a stale design + old slot assignment
+            // would otherwise read as a worn, castable suit.
+            lockedSuitId = "";
+            com.omni.power.armor.SuitWorkshop.applyLocked(this);
+        }
+        // dev44: stow latch survives with nothing locked
+        // (left-standing suit recall block) while a
+        // non-ARCHEART power is held. Only a powerless /
+        // ARCHEART save sanitises it away; an explicit
+        // lock/enter always un-stows, so no future lock
+        // is ever blocked.
+        if (powerId == null || powerId.isEmpty()
+                || "archeart".equals(powerId)) {
+            suitStowed = false;
+        }
+        // Builder draft (dev12): sanitised on load
+        // (legacy features cleared, universal slots); an
+        // edit target that no longer exists is cleared
+        // so the draft reopens as a new-suit builder.
+        workshopDraft = com.omni.power.armor.WorkshopDraft
+                .fromTag(tag.getCompound("workshopDraft"));
+        if (workshopDraft != null
+                && !workshopDraft.editSuitId.isEmpty()
+                && com.omni.power.armor.SuitWorkshop.find(
+                        this, workshopDraft.editSuitId) == null) {
+            workshopDraft = workshopDraft.withEditSuitId("");
+        }
         modeCooldownEnd = tag.getLong("modeCooldownEnd");
         // v2.7.0: old wingsHp/wingsCooldownEnd NBT ignored on load.
         meteorCooldownEnd = tag.getLong("meteorCooldownEnd");
+        groundRepairCooldownEnd =
+                tag.getLong("groundRepairCooldownEnd");
         wardenForm = tag.getBoolean("wardenForm");
         wardenWeaknessEnd = tag.getLong("wardenWeaknessEnd");
         pendingWeaknessSeconds = Math.max(0,
@@ -746,12 +1197,8 @@ public class OmniData implements INBTSerializable<CompoundTag> {
         awakeningArmed = !tag.contains("awakeningArmed")
                 || tag.getBoolean("awakeningArmed");
         awakeningForceNext = tag.getBoolean("awakeningForceNext");
-        mastery.clear();
-        CompoundTag m = tag.getCompound("mastery");
-        for (String id : m.getAllKeys()) {
-            CompoundTag e = m.getCompound(id);
-            mastery.put(id, new int[]{Math.min(MAX_MASTERY, Math.max(0, e.getInt("level"))),
-                    Math.max(0, e.getInt("xp"))});
-        }
+        // Dev26: legacy "mastery" / "masteryBonusMask" NBT
+        // is ignored on load; stat points are reconciled
+        // once on login (OmniLogic.reconcileStatPoints).
     }
 }

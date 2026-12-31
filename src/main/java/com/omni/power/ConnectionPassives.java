@@ -103,12 +103,9 @@ public final class ConnectionPassives {
             MELT.put(new Frozen(level, pos), now + FROST_MELT_TICKS);
             froze++;
         }
-        if (froze > 0) passiveXp(player);
         // Sparse frost sparkle only, no swarm (owner rule).
         if (froze > 0 && (player.tickCount % 10 == 0)) {
-            level.sendParticles(ParticleTypes.SNOWFLAKE,
-                    player.getX(), player.getY() + 0.15, player.getZ(),
-                    3, 0.7, 0.05, 0.7, 0.01);
+            com.omni.power.Fx.burst(level, ParticleTypes.SNOWFLAKE, new net.minecraft.world.phys.Vec3(player.getX(), player.getY() + 0.15, player.getZ()), 3, 0.7, 0.01);
         }
     }
 
@@ -146,14 +143,6 @@ public final class ConnectionPassives {
         }
     }
 
-    /** +5 mastery XP for passive use, shared 60s cooldown. */
-    static void passiveXp(ServerPlayer player) {
-        com.omni.capability.OmniCapability.get(player)
-                .ifPresent(data -> com.omni.event.ModEvents
-                        .passiveXp(player, data));
-    }
-
-    // ---- UMBRA Shadow Veil + Unseen ----
     /** Shadow Veil active (slot 2 cast, 12s)? */
     public static boolean veilActive(ServerPlayer player) {
         boolean[] active = {false};
@@ -213,9 +202,7 @@ public final class ConnectionPassives {
         if (player.tickCount % 20 == 0
                 && player.getDeltaMovement()
                         .horizontalDistanceSqr() > 0.001) {
-            level.sendParticles(ParticleTypes.SMOKE,
-                    player.getX(), player.getY() + 0.15, player.getZ(),
-                    1, 0.15, 0.05, 0.15, 0.005);
+            com.omni.power.Fx.burst(level, ParticleTypes.SMOKE, new net.minecraft.world.phys.Vec3(player.getX(), player.getY() + 0.15, player.getZ()), 1, 0.15, 0.005);
         }
     }
 
@@ -241,14 +228,11 @@ public final class ConnectionPassives {
             if (shouldLoseTarget(mob.distanceTo(player),
                     hitRecently(mob, player))) {
                 mob.setTarget(null);
-                passiveXp(player);
-            }
+                }
         }
         // Sparse faint purple motes, not a swarm.
         if (player.tickCount % 20 == 0) {
-            level.sendParticles(ParticleTypes.PORTAL,
-                    player.getX(), player.getY() + 1.0, player.getZ(),
-                    2, 0.3, 0.4, 0.3, 0.01);
+            com.omni.power.Fx.burst(level, ParticleTypes.PORTAL, new net.minecraft.world.phys.Vec3(player.getX(), player.getY() + 1.0, player.getZ()), 2, 0.3, 0.01);
         }
     }
 

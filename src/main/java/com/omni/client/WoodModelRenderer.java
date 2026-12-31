@@ -50,10 +50,11 @@ public class WoodModelRenderer extends EntityRenderer<WoodModelEntity> {
                 RenderType.entityCutoutNoCull(TEXTURE));
         float t = entity.tickCount + partialTick;
         switch (entity.variant()) {
-            case WoodModelEntity.VINE -> {
+            case WoodModelEntity.VINE, WoodModelEntity.VINE_TAUT -> {
                 pose.mulPose(Axis.YP.rotationDegrees(-entity.getYRot()));
                 pose.mulPose(Axis.XP.rotationDegrees(-entity.getXRot()));
-                vine(pose, vc, entity.size(), t);
+                vine(pose, vc, entity.size(), t,
+                        entity.variant() == WoodModelEntity.VINE_TAUT);
             }
             case WoodModelEntity.ROOT -> {
                 pose.mulPose(Axis.YP.rotationDegrees(-entity.getYRot()));
@@ -68,28 +69,51 @@ public class WoodModelRenderer extends EntityRenderer<WoodModelEntity> {
         super.render(entity, yaw, partialTick, pose, buffers, light);
     }
 
-    /** THIN vine strand along +Z (v3.5.0: small, never screen-covering). */
-    private void vine(PoseStack pose, VertexConsumer vc, float length, float t) {
-        int segments = Math.max(3, (int) (length * 4));
+    /**
+     * THIN vine strand along +Z (v3.5.0: small, never
+     * screen-covering). TAUT (dev9 pull): dead straight
+     * under tension - no loose twist, a hair thicker, a
+     * faint tension shiver, leaves swept back flat - so in
+     * third person it reads as a loaded cable hauling the
+     * player, not a dangling rope.
+     */
+    private void vine(PoseStack pose, VertexConsumer vc,
+                      float length, float t, boolean taut) {
+        int segments = Math.min(160,
+                Math.max(3, (int) (length * 4)));
         for (int i = 0; i < segments; i++) {
             float f = i / (float) segments;
             float z = f * length;
-            float twist = f * 9f + t * 0.35f;
-            float r = 0.045f * (1f - f * 0.4f);
-            float x = (float) Math.cos(twist) * r;
-            float y = (float) Math.sin(twist) * r;
-            float s = 0.13f * (1f - f * 0.45f);
+            float x, y, s;
+            if (taut) {
+                float shiver = (float) Math.sin(t * 2.2f + f * 22f)
+                        * 0.012f * f;
+                x = shiver;
+                y = (float) Math.cos(t * 1.9f + f * 18f)
+                        * 0.010f * f;
+                s = 0.15f * (1f - f * 0.30f);
+            } else {
+                float twist = f * 9f + t * 0.35f;
+                float r = 0.045f * (1f - f * 0.4f);
+                x = (float) Math.cos(twist) * r;
+                y = (float) Math.sin(twist) * r;
+                s = 0.13f * (1f - f * 0.45f);
+            }
             cube(pose, vc, x, y, z, s, s, s * 1.5f, BARK);
-            if (i % 3 == 1) { // leaf sprouting off the vine
-                cube(pose, vc, x + 0.10f, y + 0.08f, z,
+            if (taut ? i % 4 == 2 : i % 3 == 1) {
+                // Leaf: sprouting loose, swept back when taut.
+                cube(pose, vc, x + 0.10f, y + 0.08f,
+                        taut ? z - 0.09f : z,
                         0.16f, 0.05f, 0.16f, LEAF);
             }
         }
-        // Grabbing claw of roots at the tip.
+        // Grabbing claw of roots at the tip (tighter grip
+        // and no spin while it is hauling you).
         for (int i = 0; i < 4; i++) {
-            double a = Math.PI * 2 * i / 4 + t * 0.2f;
-            cube(pose, vc, (float) Math.cos(a) * 0.16f,
-                    (float) Math.sin(a) * 0.16f, length + 0.12f,
+            double a = Math.PI * 2 * i / 4 + (taut ? 0.4 : t * 0.2f);
+            float grip = taut ? 0.12f : 0.16f;
+            cube(pose, vc, (float) Math.cos(a) * grip,
+                    (float) Math.sin(a) * grip, length + 0.12f,
                     0.09f, 0.09f, 0.34f, BARK);
         }
     }

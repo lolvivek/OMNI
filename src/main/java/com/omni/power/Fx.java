@@ -39,9 +39,8 @@ import java.util.function.IntConsumer;
  * CUSTOM POWERS: use these helpers in your ability actions, e.g.
  *   Fx.ring(level, ParticleTypes.FLAME, player.position(), 3, 40);
  *   Fx.aura(player, ParticleTypes.ELECTRIC_SPARK, 100, 4, 6);
- * Abilities receive {@code mastery} (0..100): scale your particle
- * counts with {@code Fx.mul(Fx.tier(mastery))} so high mastery looks
- * visibly stronger (visual tier up every 10 mastery).
+ * Abilities receive {@code powerTier} (always FULL_TIER):
+ * scale particle counts with {@code Fx.tier(powerTier)}.
  * Keep particle counts moderate (hundreds max per ability).
  */
 public final class Fx {
@@ -56,6 +55,7 @@ public final class Fx {
 
     /** Run {@code action} after {@code delayTicks} server ticks (20 = 1s). */
     public static void schedule(ServerLevel level, int delayTicks, Runnable action) {
+        if (QUEUE.size() > 4000) return; // hard cap, large-server safe
         QUEUE.add(new Scheduled(level, level.getGameTime() + delayTicks, action));
     }
 
@@ -82,7 +82,11 @@ public final class Fx {
             }
         }
         // Run after iterating: actions may schedule more effects.
-        for (Runnable r : due) r.run();
+        // dev24 audit: one bad scheduled effect must never
+        // crash the server tick for everyone.
+        for (Runnable r : due) {
+            try { r.run(); } catch (Throwable ignored) { }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -147,6 +151,7 @@ public final class Fx {
                 0.92f, 0f, 0.97f, aux);
     }
 
+
     // ------------------------------------------------------------------
     // One-shot shapes
     // ------------------------------------------------------------------
@@ -158,8 +163,8 @@ public final class Fx {
             int rgb = rgbOf(d);
             emit(level, EmitterPacket.BURST, ModParticles.S_GLOW, pos, Vec3.ZERO,
                     hot(rgb), dark(rgb), count, (float) spread,
-                    (float) Math.max(0.02, speed), 0.085f * d.getScale() + 0.035f,
-                    26, OmniParticleOptions.G_NONE, 0f, 0.90f, 0f, 0.95f,
+                    (float) Math.max(0.02, speed), 0.075f * d.getScale() + 0.055f,
+                    28, OmniParticleOptions.G_NONE, 0f, 0.90f, 0f, 0.95f,
                     (float) (speed * 0.6));
             return;
         }
@@ -180,6 +185,8 @@ public final class Fx {
                     (float) (speed * 0.7));
             return;
         }
+        // dev68: old vanilla path restored (respects the
+        // client's particle setting); only fire is custom.
         level.sendParticles(type, pos.x, pos.y, pos.z, count,
                 spread, spread, spread, speed);
     }
@@ -191,7 +198,7 @@ public final class Fx {
             int rgb = rgbOf(d);
             emit(level, EmitterPacket.RING, ModParticles.S_GLOW, center, Vec3.ZERO,
                     hot(rgb), dark(rgb), points, (float) radius, 0.03f,
-                    0.13f, 22, OmniParticleOptions.G_NONE, 0f, 0.94f, 0f, 0.9f, 0.01f);
+                    0.10f + 0.055f * d.getScale(), 24, OmniParticleOptions.G_NONE, 0f, 0.94f, 0f, 0.9f, 0.01f);
             return;
         }
         if (isFire(type)) {
@@ -201,10 +208,10 @@ public final class Fx {
             return;
         }
         for (int i = 0; i < points; i++) {
-            double a = (Math.PI * 2 * i) / points;
+            double a = i * Math.PI * 2 / Math.max(1, points);
             level.sendParticles(type,
                     center.x + Math.cos(a) * radius, center.y,
-                    center.z + Math.sin(a) * radius, 1, 0, 0, 0, 0.0);
+                    center.z + Math.sin(a) * radius, 1, 0, 0, 0, 0);
         }
     }
 
@@ -220,12 +227,14 @@ public final class Fx {
             // giant disc, so the ring is drawn with points instead)
             emit(level, EmitterPacket.RING, ModParticles.S_GLOW, center, Vec3.ZERO,
                     hot(rgb), dark(rgb), Math.max(28, (int) (toRadius * 11)),
-                    (float) fromRadius, expand, 0.14f, life,
+                    (float) fromRadius, expand,
+                    0.11f + 0.05f * d.getScale(), life,
                     OmniParticleOptions.G_NONE, 0f, 0.985f, 0f, 0.95f, 0.015f);
             emit(level, EmitterPacket.RING, ModParticles.S_SPARK,
                     center.add(0, 0.18, 0), Vec3.ZERO, 0xFFFFFF, rgb,
                     Math.max(16, (int) (toRadius * 6)), (float) fromRadius,
-                    expand * 1.04f, 0.12f, life, OmniParticleOptions.G_NONE,
+                    expand * 1.04f, 0.10f + 0.04f * d.getScale(), life,
+                    OmniParticleOptions.G_NONE,
                     0f, 0.985f, 0.3f, 0.9f, 0.03f);
             return;
         }
@@ -250,7 +259,8 @@ public final class Fx {
             int rgb = rgbOf(d);
             emit(level, EmitterPacket.SPIRAL, ModParticles.S_GLOW, base, Vec3.ZERO,
                     hot(rgb), dark(rgb), steps * 4, (float) radius,
-                    (float) height, 0.13f, 34, OmniParticleOptions.G_RISE,
+                    (float) height, 0.11f + 0.05f * d.getScale(), 36,
+                    OmniParticleOptions.G_RISE,
                     0.004f, 0.96f, 0f, 0.95f, 2f);
             return;
         }
@@ -263,25 +273,38 @@ public final class Fx {
         repeat(level, intervalTicks, steps, step -> {
             double t = (double) step / Math.max(1, steps - 1);
             double a = t * Math.PI * 4; // two full turns
-            level.sendParticles(type,
-                    base.x + Math.cos(a) * radius, base.y + height * t,
-                    base.z + Math.sin(a) * radius, 2, 0.05, 0.05, 0.05, 0.01);
-            level.sendParticles(type,
-                    base.x - Math.cos(a) * radius, base.y + height * t,
-                    base.z - Math.sin(a) * radius, 2, 0.05, 0.05, 0.05, 0.01);
+            burst(level, type, new Vec3(base.x + Math.cos(a) * radius,
+                    base.y + height * t, base.z + Math.sin(a) * radius), 2, 0.05, 0.01);
+            burst(level, type, new Vec3(base.x - Math.cos(a) * radius,
+                    base.y + height * t, base.z - Math.sin(a) * radius), 2, 0.05, 0.01);
         });
     }
 
     /** Straight line of particles from A to B (tendrils, beams, trails). */
     public static void line(ServerLevel level, ParticleOptions type, Vec3 from, Vec3 to,
                             double spacing) {
+        line(level, type, from, to, spacing, 30);
+    }
+
+    /** Line with explicit lifetime: continuous channels
+     *  redraw every few ticks, so the default 30t life
+     *  stacks into a shard cloud (dev32 thunder proof). */
+    public static void line(ServerLevel level, ParticleOptions type, Vec3 from, Vec3 to,
+                            double spacing, int lifetimeTicks) {
         if (type instanceof DustParticleOptions d) {
             int rgb = rgbOf(d);
             Vec3 delta = to.subtract(from);
+            // Dev14 QA: beams faded to near-black by mid-life
+            // (dark() 62% mix, 22t) and read as sparse white
+            // streaks in daylight. Lines keep more of their
+            // colour, live a little longer, slightly larger
+            // sparks - same capped counts.
             emit(level, EmitterPacket.LINE, ModParticles.S_SPARK, from, delta,
-                    hot(rgb), dark(rgb),
+                    hot(rgb), mix(rgb, 0x0A0612, 0.32f),
                     Math.max(3, (int) (delta.length() / spacing)),
-                    0.06f, 0.008f, 0.14f, 18, OmniParticleOptions.G_NONE, 0f,
+                    0.06f, 0.008f, 0.14f + 0.07f * d.getScale(),
+                    Math.max(2, Math.min(30, lifetimeTicks)),
+                    OmniParticleOptions.G_NONE, 0f,
                     0.92f, 0.25f, 0.95f, 0f);
             return;
         }
@@ -292,12 +315,271 @@ public final class Fx {
                     0.08f, 0.01f, 0.22f, 20, 0f);
             return;
         }
-        double dist = from.distanceTo(to);
-        int points = Math.max(2, (int) (dist / spacing));
-        for (int i = 0; i <= points; i++) {
-            Vec3 p = from.lerp(to, (double) i / points);
-            level.sendParticles(type, p.x, p.y, p.z, 1, 0.03, 0.03, 0.03, 0.0);
+        Vec3 delta = to.subtract(from);
+        int steps = Math.max(3, (int) (delta.length() / spacing));
+        for (int i = 0; i <= steps; i++) {
+            double t = (double) i / steps;
+            level.sendParticles(type, from.x + delta.x * t,
+                    from.y + delta.y * t, from.z + delta.z * t,
+                    1, 0.02, 0.02, 0.02, 0.01);
         }
+    }
+
+    /**
+     * Small blue-white star motes tightly around a point
+     * (dev21 Twin QA fix): the old Fx.burst glow dust
+     * (scale 1.0-1.75, 28t life, re-emitted every 3t)
+     * accumulated into huge white bubbles around the
+     * head/torso. This helper hard-caps size/life/count
+     * so charge/release/impact motes can never bubble:
+     * size <=0.07, life <=14t, count <=16, no upward
+     * bias, gentle attract so motes hug the palm.
+     */
+    public static void smallMotes(ServerLevel level, Vec3 pos,
+            int count, float radius, float size, int lifetime,
+            int rgbStart, int rgbEnd) {
+        emit(level, EmitterPacket.BURST, ModParticles.S_STAR, pos,
+                Vec3.ZERO, rgbStart, rgbEnd,
+                Math.max(1, Math.min(16, count)),
+                Math.max(0.01f, Math.min(0.45f, radius)),
+                0.012f,
+                Math.max(0.02f, Math.min(0.07f, size)),
+                Math.max(3, Math.min(14, lifetime)),
+                OmniParticleOptions.G_ATTRACT, 0.0015f, 0.92f,
+                0.3f, 0.9f, 0f);
+    }
+
+    /**
+     * One beam's geometry plan: ribbon half-widths, life,
+     * and the sparse white mote count. Pure maths (no
+     * world access) so TestOmni can pin the invariants.
+     */
+    public record BeamPlan(int moteCount, float sheathHalfWidth,
+            float coreHalfWidth, float moteSize, int lifetimeTicks) {
+        /** Particles spawned per beam (geometry is free). */
+        public int total() { return moteCount; }
+    }
+
+    /**
+     * Beam geometry maths (dev21 ribbon pass). Particle
+     * sprites could not make a coherent tube: the glow
+     * sprite's bright diameter is ~0.56x its size, so any
+     * affordable spacing read as bubbly separated orbs,
+     * and the first sprites were culled near the eye,
+     * disconnecting the beam from the palm. The beam is
+     * now ONE geometry packet (EmitterPacket.BEAM) drawn
+     * client-side as crossed camera-facing ribbons
+     * (client/BeamRenderer): deep-blue sheath + white
+     * core, gradient alpha across the width and along
+     * the length, palm flare so it visibly leaves the
+     * gauntlet. Only sparse white motes remain particles.
+     * Widths scale sqrt(thickness): Repulsor sheath
+     * diameter 0.34, Twin merged 0.49 - huge without a
+     * fat blob. Life 16t, full strength ~tick 2-9
+     * (capture window 0.2-0.7s), gone by 0.8s.
+     * Particle budget collapses: <=18 motes per beam
+     * (Repulsor was 270, Twin 500).
+     */
+    public static BeamPlan beamPlan(double len,
+                                    double thickness, int budget) {
+        return beamPlan(len, thickness, budget, false);
+    }
+
+    /** Spiral (charged Twin merged) plan: fatter sheath
+     *  and longer life than Repulsor - dev21 proof from
+     *  directly behind showed the old 0.54-diameter,
+     *  16t beam fully hidden behind the torso and gone
+     *  before the capture frame. Full-charge merged
+     *  sheath diameter ~0.69, life 32t (full strength
+     *  to ~tick 21), spiral motes slightly larger stars.
+     *  Repulsor plan unchanged. */
+    public static BeamPlan beamPlan(double len,
+                                    double thickness, int budget,
+                                    boolean spiral) {
+        double safeLen = Double.isFinite(len)
+                ? Math.max(0.5, len) : 0.5;
+        double safeThick = Double.isFinite(thickness)
+                ? Math.max(0.5, Math.min(2.6, thickness)) : 1.0;
+        float t = (float) Math.sqrt(safeThick);
+        int motes = Math.min(clampCount(safeLen / 1.6, 4, 18),
+                Math.max(0, budget));
+        if (!spiral) {
+            return new BeamPlan(motes, 0.17f * t, 0.075f * t,
+                    0.052f * t, 16);
+        }
+        // Mote size cut loop3 (0.072 -> 0.058 x t: full
+        // charge 0.092 quad, was 0.114) + client mote
+        // angular cap; sheath/core widths unchanged so
+        // the TP beam stays huge.
+        return new BeamPlan(motes, 0.218f * t, 0.088f * t,
+                0.058f * t, 32);
+    }
+
+    /** Beam plan with explicit lifetime (Twin side
+     *  beams: plain look, merged-beam duration). */
+    public static BeamPlan beamPlan(double len,
+                                    double thickness, int budget,
+                                    boolean spiral,
+                                    int lifetimeTicks) {
+        BeamPlan base = beamPlan(len, thickness, budget,
+                spiral);
+        int life = Math.max(4, Math.min(40, lifetimeTicks));
+        return new BeamPlan(base.moteCount(),
+                base.sheathHalfWidth(), base.coreHalfWidth(),
+                base.moteSize(), life);
+    }
+
+    /**
+     * Coherent repulsor beam (dev21 ribbon): one BEAM
+     * geometry packet, palm to aim. Field mapping is
+     * documented on EmitterPacket.BEAM. No impact flash:
+     * callers add a small spread only.
+     */
+    public static void beam(ServerLevel level, Vec3 from, Vec3 to,
+                            double thickness, int budget) {
+        beam(level, from, to, thickness, budget, false);
+    }
+
+    /** Beam with optional spiral wrap (charged Twin
+     *  merged beam): client draws helix strands around
+     *  the sheath moving toward the target and arranges
+     *  the white motes on the helix with axial flow.
+     *  Repulsor stays plain/instant. */
+    public static void beam(ServerLevel level, Vec3 from, Vec3 to,
+                            double thickness, int budget,
+                            boolean spiral) {
+        beam(level, from, to, thickness, budget, spiral, -1);
+    }
+
+    /** Beam with explicit lifetime ticks (-1 = plan
+     *  default: Repulsor 16t, spiral Twin 32t). */
+    public static void beam(ServerLevel level, Vec3 from, Vec3 to,
+                            double thickness, int budget,
+                            boolean spiral, int lifetimeTicks) {
+        Vec3 delta = to.subtract(from);
+        BeamPlan plan = lifetimeTicks > 0
+                ? beamPlan(delta.length(), thickness, budget,
+                        spiral, lifetimeTicks)
+                : beamPlan(delta.length(), thickness, budget,
+                        spiral);
+        int motes = spiral
+                ? Math.min(32, plan.moteCount() * 2)
+                : plan.moteCount();
+        emit(level, EmitterPacket.BEAM, spiral ? 1 : 0, from, delta,
+                0x0A7DFF, 0xFFFFFF, motes,
+                plan.sheathHalfWidth(), 0f, plan.coreHalfWidth(),
+                plan.lifetimeTicks(),
+                OmniParticleOptions.G_NONE, 0f, 0f, 0f,
+                spiral ? 0.98f : 0.9f, plan.moteSize());
+    }
+
+    private static int clampCount(double raw, int min, int max) {
+        return Math.max(min, Math.min(max, (int) Math.round(raw)));
+    }
+
+    /** Allocate desired counts within budget: each layer
+     *  gets its share of the budget (capped at desired),
+     *  leftover goes to earlier layers first. Total never
+     *  exceeds budget (unless desired already fits). */
+    private static int[] budgetAlloc(int[] desired,
+                                     double[] shares, int budget) {
+        int total = 0;
+        for (int d : desired) total += d;
+        if (total <= budget) return desired;
+        int[] out = new int[desired.length];
+        int used = 0;
+        for (int i = 0; i < desired.length; i++) {
+            out[i] = Math.min(desired[i],
+                    Math.max(1, (int) (budget * shares[i])));
+            used += out[i];
+        }
+        for (int i = 0; i < desired.length && used < budget; i++) {
+            int add = Math.min(desired[i] - out[i], budget - used);
+            out[i] += add;
+            used += add;
+        }
+        return out;
+    }
+
+    /** Per-step share of a total count (exact distribution
+     *  over steps, no rounding loss). */
+    private static int stepShare(int total, int steps, int step) {
+        return (int) ((long) (step + 1) * total / steps)
+                - (int) ((long) step * total / steps);
+    }
+
+    /**
+     * Visible arcing missile trail (dev16, retuned after
+     * proof): quadratic Bezier from -> control -> to
+     * revealed segment by segment over flightTicks, bright
+     * head + orange glow + dark smoke (daylight contrast).
+     * Sizes small (glow 0.10, smoke 0.16, head 0.14 -
+     * first proof 0.23/0.36/0.30 read as clustered orbs),
+     * desired spacing glow 0.14 / smoke 0.30, counts
+     * allocated from budget by share (glow 58% / smoke
+     * 32% / head rest). Impact is the caller's job at
+     * delayTicks + flightTicks.
+     */
+    public static void trailArc(ServerLevel level, Vec3 from,
+                                Vec3 control, Vec3 to,
+                                int delayTicks, int flightTicks,
+                                int rgb, int budget) {
+        int steps = Math.max(6, Math.min(16, flightTicks));
+        // Sampled arc length for density/budget maths.
+        double arcLen = 0;
+        Vec3 prev = from;
+        for (int i = 1; i <= 16; i++) {
+            Vec3 p = bezier(from, control, to, i / 16.0);
+            arcLen += p.distanceTo(prev);
+            prev = p;
+        }
+        int[] counts = budgetAlloc(new int[] {
+                clampCount(arcLen / 0.14, 12, 220),  // glow
+                clampCount(arcLen / 0.30, 8, 120),   // smoke
+                steps * 2},                          // head
+                new double[] {0.58, 0.32, 0.10}, budget);
+        for (int step = 0; step < steps; step++) {
+            Vec3 a = bezier(from, control, to,
+                    (double) step / steps);
+            Vec3 b = bezier(from, control, to,
+                    (double) (step + 1) / steps);
+            int glowCount = stepShare(counts[0], steps, step);
+            int smokeCount = stepShare(counts[1], steps, step);
+            int headCount = stepShare(counts[2], steps, step);
+            schedule(level, delayTicks + step, () -> {
+                if (smokeCount > 0) {
+                    emit(level, EmitterPacket.LINE,
+                            ModParticles.S_SMOKE, a, b.subtract(a),
+                            0x4A4A52, 0x1A1A1E, smokeCount,
+                            0.05f, 0.004f, 0.16f, 30,
+                            OmniParticleOptions.G_RISE, 0.004f,
+                            0.94f, 0.2f, 0.45f, 0f);
+                }
+                if (glowCount > 0) {
+                    emit(level, EmitterPacket.LINE,
+                            ModParticles.S_GLOW, a, b.subtract(a),
+                            rgb, mix(rgb, 0x0A0612, 0.25f), glowCount,
+                            0.025f, 0.003f, 0.10f, 20,
+                            OmniParticleOptions.G_NONE, 0f, 0.90f,
+                            0f, 0.95f, 0f);
+                }
+                // Bright missile head at the segment end.
+                if (headCount > 0) {
+                    emit(level, EmitterPacket.BURST,
+                            ModParticles.S_GLOW, b, Vec3.ZERO,
+                            0xFFF3C4, rgb, headCount,
+                            0.03f, 0.006f, 0.14f, 8,
+                            OmniParticleOptions.G_NONE, 0f, 0.90f,
+                            0f, 1.0f, 0f);
+                }
+            });
+        }
+    }
+
+    private static Vec3 bezier(Vec3 a, Vec3 c, Vec3 b, double t) {
+        double u = 1.0 - t;
+        return a.scale(u * u).add(c.scale(2 * u * t))
+                .add(b.scale(t * t));
     }
 
     /** Radial lines bursting outward along the ground (cracks, shockwave spokes). */
@@ -307,7 +589,8 @@ public final class Fx {
             int rgb = rgbOf(d);
             emit(level, EmitterPacket.SPOKES, ModParticles.S_SPARK, center,
                     Vec3.ZERO, hot(rgb), dark(rgb), count * 14, (float) length,
-                    0.05f, 0.14f, 26, OmniParticleOptions.G_NONE, 0f, 0.90f,
+                    0.05f, 0.11f + 0.05f * d.getScale(), 28,
+                    OmniParticleOptions.G_NONE, 0f, 0.90f,
                     0.2f, 0.95f, count);
             return;
         }
@@ -338,11 +621,11 @@ public final class Fx {
 
 
     // ------------------------------------------------------------------
-    // Mastery tiers + coloured dust
+    // Tier tiers + coloured dust
     // ------------------------------------------------------------------
 
-    /** Visual tier 0..10 from mastery (tier up every 10 levels). */
-    public static int tier(int mastery) { return OmniData.fxTier(mastery); }
+    /** Visual tier 0..10 from power tier (full = 10). */
+    public static int tier(int powerTier) { return OmniData.fxTier(powerTier); }
 
     /**
      * Particle-count multiplier for a tier (v2.0.0 low-end pass):
@@ -350,7 +633,12 @@ public final class Fx {
      * cut ~45% early game and ~60% at M100; big sprites/rings keep
      * ults looking strong without particle spam.
      */
-    public static float mul(int tier) { return 0.55f + tier * 0.12f; }
+    public static float mul(int tier) {
+        // Dev14: floor raised 0.55 -> 0.80 so slot-1 moves
+        // at M0 read clearly in daylight; top end ~same
+        // (1.80 vs 1.75 at tier 10), budget unchanged.
+        return 0.80f + tier * 0.10f;
+    }
 
     /** Radius multiplier for a tier: 1.0x at tier 0, 1.6x at tier 10. */
     public static float sizeMul(int tier) { return 1f + tier * 0.06f; }
@@ -363,7 +651,13 @@ public final class Fx {
     /** Coloured dust particle (redstone-style). Size is clamped:
      *  big dust near the camera renders as giant squares. */
     public static DustParticleOptions dust(int rgb, float size) {
-        size = Math.min(size, 1.0f);
+        // Dev14 visibility fix: callers author dust sizes
+        // 0.7-2.4 (big = ult/impact), but this cap silently
+        // shrank EVERYTHING to 1.0 and the emitter size
+        // formulas below then rendered ~0.12-block motes -
+        // the "effects not visible" QA. Honour authored
+        // size up to 2.2; counts/budget unchanged.
+        size = Math.max(0.4f, Math.min(size, 2.2f));
         return new DustParticleOptions(new Vector3f(
                 ((rgb >> 16) & 0xFF) / 255f,
                 ((rgb >> 8) & 0xFF) / 255f,
@@ -378,7 +672,7 @@ public final class Fx {
      */
     public static void flash(ServerLevel level, Vec3 pos, int rgb, int tier) {
         emit(level, EmitterPacket.BURST, ModParticles.S_GLOW, pos, Vec3.ZERO,
-                rgb, dark(rgb), n(10, tier), 0.45f, 0.06f, 0.10f, 16,
+                rgb, dark(rgb), n(14, tier), 0.5f, 0.06f, 0.15f, 18,
                 OmniParticleOptions.G_NONE, 0f, 0.90f, 0f, 1f, 0.02f);
     }
 
@@ -395,11 +689,11 @@ public final class Fx {
             Vec3 chest = player.position().add(0, 1.2, 0);
             // anticipation: motes spiral in and get swallowed by the core
             emit(level, EmitterPacket.GATHER, ModParticles.S_GLOW, chest, Vec3.ZERO,
-                    rgb, 0xFFFFFF, 90, (float) radius, 0.10f, 0.13f,
+                    rgb, 0xFFFFFF, 90, (float) radius, 0.10f, 0.17f,
                     ticks + 8, OmniParticleOptions.G_SWIRL, 0.055f, 0.94f,
                     0f, 0.95f, 2.4f);
             emit(level, EmitterPacket.SPHERE, ModParticles.S_STAR, chest, Vec3.ZERO,
-                    0xFFFFFF, rgb, 14, 0.35f, 0.01f, 0.16f, ticks + 4,
+                    0xFFFFFF, rgb, 14, 0.35f, 0.01f, 0.20f, ticks + 4,
                     OmniParticleOptions.G_ATTRACT, 0.02f, 0.90f, 0.6f, 1f, 0f);
         }
         repeat(level, 1, ticks, step -> {
@@ -416,8 +710,7 @@ public final class Fx {
                 if (i % 2 == 0 && isFire(type)) {
                     burst(level, type, from, 1, 0.05, 0.01);
                 } else {
-                    level.sendParticles(i % 2 == 0 ? type : dustType,
-                            from.x, from.y, from.z, 0, vel.x, vel.y, vel.z, 1.0);
+                    burst(level, i % 2 == 0 ? type : dustType, from, 1, 0.03, 0.03);
                 }
             }
             burst(level, dustType, chest, 3, 0.15, 0.01);
@@ -432,9 +725,10 @@ public final class Fx {
             int rgb = rgbOf(d);
             emit(level, EmitterPacket.VORTEX, ModParticles.S_GLOW,
                     base.add(0, height * 0.4, 0), Vec3.ZERO, hot(rgb), dark(rgb),
-                    steps * arms * 3, (float) radius, 0.16f, 0.13f, 40,
+                    steps * arms * 3, (float) radius, 0.16f, 0.17f, 42,
                     OmniParticleOptions.G_SWIRL, 0.028f, 0.96f, 0f, 0.95f,
                     (float) height);
+            return; // dev58: was double-emitting vortex
         }
         repeat(level, 1, steps, step -> {
             double t = (double) step / Math.max(1, steps - 1);
@@ -447,8 +741,7 @@ public final class Fx {
                 if (arm % 2 == 0 && isFire(type)) {
                     burst(level, type, vp, 2, 0.06, 0.01);
                 } else {
-                    level.sendParticles(arm % 2 == 0 ? type : dustType,
-                            vp.x, vp.y, vp.z, 2, 0.04, 0.04, 0.04, 0.01);
+                    burst(level, arm % 2 == 0 ? type : dustType, vp, 2, 0.04, 0.01);
                 }
             }
         });
@@ -473,8 +766,7 @@ public final class Fx {
                         0f, 0.95f, 0f, 0.55f, 1.8f);
             } else {
                 for (double y = 0.2; y <= 1.7; y += 0.35) {
-                    level.sendParticles(type, feet.x, feet.y + y, feet.z,
-                            2, 0.16, 0.05, 0.16, 0.0);
+                    burst(level, type, new Vec3(feet.x, feet.y + y, feet.z), 2, 0.16, 0.01);
                 }
             }
         });
@@ -532,10 +824,8 @@ public final class Fx {
             for (int i = 0; i < perPulse; i++) {
                 double a = Math.random() * Math.PI * 2;
                 double r = Math.sqrt(Math.random()) * radius;
-                level.sendParticles(type,
-                        center.x + Math.cos(a) * r, center.y + 0.2,
-                        center.z + Math.sin(a) * r,
-                        1, 0.02, 0.06, 0.02, 0.02);
+                burst(level, type, new Vec3(center.x + Math.cos(a) * r,
+                        center.y + 0.2, center.z + Math.sin(a) * r), 1, 0.03, 0.02);
             }
         });
     }
@@ -562,6 +852,34 @@ public final class Fx {
                 pos = next;
             }
         }
+    }
+
+    /** Thunder-strike ground spread (owner dev22: the
+     *  beautiful TEMPEST strike read, reused for Twin):
+     *  electric-spark burst + end-rod core, expanding
+     *  rings, jagged branches crawling outward, short
+     *  afterglow. NO flash (owner rule), counts capped. */
+    public static void thunderSpread(ServerLevel level, Vec3 pos,
+                                     float scale) {
+        float sc = Math.max(0.35f, Math.min(1.35f, scale));
+        double r = 3.4 * sc;
+        burst(level, ParticleTypes.ELECTRIC_SPARK, pos,
+                Math.round(54 * sc), 0.8, 0.18);
+        burst(level, ParticleTypes.END_ROD, pos,
+                Math.round(16 * sc), 0.45, 0.08);
+        burst(level, dust(0x9BE7FF, 1.5f), pos,
+                Math.round(20 * sc), 0.65, 0.10);
+        expandingRing(level, ParticleTypes.ELECTRIC_SPARK,
+                pos.add(0, -0.12, 0), 0.45, r, 7, 1);
+        schedule(level, 2, () -> expandingRing(level,
+                dust(0x2EA6FF, 1.5f), pos.add(0, 0.28, 0),
+                0.35, r * 0.72, 6, 1));
+        branches(level, ParticleTypes.ELECTRIC_SPARK,
+                pos.add(0, -0.08, 0), r * 1.2, 7);
+        branches(level, dust(0x9BE7FF, 1.35f),
+                pos.add(0, 0.04, 0), r * 0.88, 5);
+        afterglow(level, ParticleTypes.ELECTRIC_SPARK,
+                pos.add(0, -0.18, 0), 1.8 * sc, 34, 2);
     }
 
     /** Thick tendril: three parallel lines (void grasp etc). */

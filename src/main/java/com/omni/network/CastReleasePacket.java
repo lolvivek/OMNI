@@ -8,9 +8,10 @@ import net.minecraftforge.network.NetworkEvent;
 import java.util.function.Supplier;
 
 /**
- * Client -> server: "I released the cast key" (Wood Whip
- * hold controls: release throws the grabbed target /
- * detaches the grapple). Server validates hold state.
+ * Client -> server: "I released the cast key" (Twin
+ * Repulsor hold-charge: release fires; Wood Whip hold:
+ * release throws/detaches). Server validates state;
+ * a release with nothing held is a no-op.
  */
 public class CastReleasePacket {
     public final boolean jumpLaunch;
@@ -29,7 +30,13 @@ public class CastReleasePacket {
                               Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             ServerPlayer player = ctx.get().getSender();
-            if (player != null) WoodWhip.release(player, true, p.jumpLaunch);
+            if (player != null) {
+                // dev58: release ALL holds - short-circuit
+                // could eat a Twin release (auto-fire).
+                com.omni.power.armor.RepulsorHold.release(player);
+                com.omni.power.armor.TwinCharge.release(player);
+                WoodWhip.release(player, true, p.jumpLaunch);
+            }
         });
         ctx.get().setPacketHandled(true);
     }

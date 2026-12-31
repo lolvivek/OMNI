@@ -77,19 +77,23 @@ public class IceCrystalEntity extends Entity {
     public int variant() { return entityData.get(VARIANT); }
     public float size() { return entityData.get(SIZE); }
 
-    /** Spawn a flying crystal shard. Speed ~1.6 blocks/tick. */
+    public static final double SHARD_SPEED = 2.7;
+    public static final int SHARD_LIFE = 26; // ~70 blocks
+
+    /** Spawn a flying crystal shard (dev44 long range:
+     *  the old call passed speed as SIZE and flew 1.6). */
     public static IceCrystalEntity shard(ServerLevel level, ServerPlayer owner,
                                          Vec3 from, Vec3 dir, float damage,
-                                         float size) {
+                                         float speedMul) {
         IceCrystalEntity e = new IceCrystalEntity(
                 com.omni.OmniMod.ICE_CRYSTAL.get(), level);
         e.entityData.set(VARIANT, SHARD);
-        e.entityData.set(SIZE, size);
+        e.entityData.set(SIZE, 1.0f);
         e.ownerId = owner.getUUID();
         e.damage = damage;
-        e.lifeTicks = 26; // ~54 blocks max range
+        e.lifeTicks = SHARD_LIFE;
         e.setPos(from.x, from.y, from.z);
-        e.setDeltaMovement(dir.normalize().scale(1.6));
+        e.setDeltaMovement(dir.normalize().scale(SHARD_SPEED * speedMul));
         e.setYRot((float) Math.toDegrees(Math.atan2(-dir.x, dir.z)));
         e.setXRot((float) Math.toDegrees(Math.asin(
                 Math.max(-1, Math.min(1, dir.y)))));
@@ -161,10 +165,8 @@ public class IceCrystalEntity extends Entity {
         setPos(next.x, next.y, next.z);
         // Small snow trail (capped: 3 particles/tick, ~0.5s life).
         if (level() instanceof ServerLevel sl) {
-            sl.sendParticles(ParticleTypes.SNOWFLAKE,
-                    getX(), getY(), getZ(), 2, 0.12, 0.12, 0.12, 0.01);
-            sl.sendParticles(Fx.dust(0x9BE7FF, 1.2f),
-                    getX(), getY(), getZ(), 1, 0.08, 0.08, 0.08, 0.0);
+            com.omni.power.Fx.burst(sl, ParticleTypes.SNOWFLAKE, new net.minecraft.world.phys.Vec3(getX(), getY(), getZ()), 2, 0.12, 0.01);
+            com.omni.power.Fx.burst(sl, Fx.dust(0x9BE7FF, 1.2f), new net.minecraft.world.phys.Vec3(getX(), getY(), getZ()), 1, 0.08, 0.0);
         }
     }
 
@@ -174,13 +176,16 @@ public class IceCrystalEntity extends Entity {
             Vec3 pos = position();
             Fx.flash(sl, pos, 0x4FC3FF, 4);
             Fx.burst(sl, ParticleTypes.SNOWFLAKE, pos, 26, 0.45, 0.12);
-            sl.sendParticles(new net.minecraft.core.particles.BlockParticleOption(
-                            ParticleTypes.BLOCK,
-                            net.minecraft.world.level.block.Blocks.ICE
-                                    .defaultBlockState()),
-                    pos.x, pos.y, pos.z, 22, 0.35, 0.35, 0.35, 0.14);
+            com.omni.power.Fx.burst(sl, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(pos.x, pos.y, pos.z), 22, 0.35, 0.14);
             sl.playSound(null, pos.x, pos.y, pos.z,
                     SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 1.0f, 1.5f);
+            // Shard shatters cold into the surface (dev12):
+            // tiny freeze patch where it actually hit -
+            // water skins over, ground gets snow. Gated.
+            if (target == null) {
+                com.omni.power.UltDestruction.freezeSurface(
+                        sl, pos, 1.2, 5);
+            }
             ServerPlayer owner = ownerId == null ? null
                     : (ServerPlayer) sl.getPlayerByUUID(ownerId);
             if (target != null && owner != null) {
@@ -219,13 +224,8 @@ public class IceCrystalEntity extends Entity {
         if (variant() != SPIKE) return;
         if (level() instanceof ServerLevel sl) {
             Vec3 pos = position().add(0, size() * 0.4, 0);
-            sl.sendParticles(new net.minecraft.core.particles.BlockParticleOption(
-                            ParticleTypes.BLOCK,
-                            net.minecraft.world.level.block.Blocks.ICE
-                                    .defaultBlockState()),
-                    pos.x, pos.y, pos.z, 14, 0.4, 0.5, 0.4, 0.1);
-            sl.sendParticles(ParticleTypes.SNOWFLAKE,
-                    pos.x, pos.y, pos.z, 8, 0.4, 0.5, 0.4, 0.03);
+            com.omni.power.Fx.burst(sl, net.minecraft.core.particles.ParticleTypes.CLOUD, new net.minecraft.world.phys.Vec3(pos.x, pos.y, pos.z), 14, 0.4, 0.1);
+            com.omni.power.Fx.burst(sl, ParticleTypes.SNOWFLAKE, new net.minecraft.world.phys.Vec3(pos.x, pos.y, pos.z), 8, 0.4, 0.03);
         }
     }
 

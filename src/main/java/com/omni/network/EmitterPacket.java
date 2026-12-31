@@ -25,6 +25,15 @@ public class EmitterPacket {
     public static final int GATHER = 7;  // charge-up: stream into centre
     public static final int CONE = 8;    // cone along dir (dash trails)
     public static final int SPHERE = 9;  // shell of points, slow drift
+    // Geometry ribbon beam (dev21): pos = palm/start,
+    // dir = end-start, colorStart = sheath, colorEnd =
+    // core, count = white mote count, radius = sheath
+    // half-width, size = core half-width, aux = mote
+    // size, alpha = peak alpha, lifetime = beam ticks,
+    // sprite = 1 for spiral-wrapped (charged Twin).
+    // Rendered by client/BeamRenderer, not particles
+    // (motes aside). Same wire format as every kind.
+    public static final int BEAM = 10;
 
     public final int kind, sprite, count, lifetime, gravityMode;
     public final double x, y, z, dx, dy, dz;

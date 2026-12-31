@@ -28,7 +28,6 @@ public final class WoodBuildPreview {
         var data = ClientData.DATA;
         if (!data.isAwakened() || !data.powerId.equals("wood")) return;
         if (data.selectedSlot != 3) return;
-        if (data.masteryLevel("wood") < 60) return;
         Direction facing = Direction.fromYRot(mc.player.getYRot());
         BlockPos origin = mc.player.blockPosition();
         if (data.buildPiece == WoodBuild.SINGLE) {

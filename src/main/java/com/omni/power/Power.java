@@ -16,7 +16,7 @@ import java.util.List;
  *      textures/gui/ability/<id>_<slot>.png per ability
  *      (32x32, dark bg + glowing silhouette + light frame).
  * That's it - scrolls, HUD, K screen and
- * commands pick it up. Passives unlock automatically by mastery
+ * commands pick it up. Passives are all on from awakening
  * (M10/25/40/55/70/90, capstone at M100 - see Passives.java);
  * override the default methods below to flavour the M40 passive /
  * capstone.
@@ -36,8 +36,7 @@ public interface Power {
 
     /**
      * Abilities in list order (icon index = position). Convention:
-     * 5 abilities unlocking at mastery 0 / 15 / 35 / 60 / 85 (ult).
-     * No branching - every move unlocks by mastery (v2.1.0).
+     * 5 abilities, all unlocked from awakening (dev26).
      */
     List<Ability> abilities();
 
@@ -47,6 +46,16 @@ public interface Power {
      * laggy. No constant particles around the player anymore.
      */
     default ParticleOptions auraParticle() { return ParticleTypes.END_ROD; }
+
+    /**
+     * Origin story (dev44): 1-2 short lines - what nearly
+     * killed you, what you became, passive included.
+     * Shown on the K Passives page + README. Concise.
+     */
+    default String originStory() {
+        return description() + " Passive: " + passiveName()
+                + " - " + passiveDescription();
+    }
 
     /** Name of the M40 passive. */
     default String passiveName() { return "Inner Power"; }

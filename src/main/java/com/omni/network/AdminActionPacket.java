@@ -28,7 +28,7 @@ public class AdminActionPacket {
     }
 
     public static AdminActionPacket decode(FriendlyByteBuf buf) {
-        return new AdminActionPacket(buf.readInt(), buf.readUtf());
+        return new AdminActionPacket(buf.readInt(), buf.readUtf(64));
     }
 
     public static void handle(AdminActionPacket p,
